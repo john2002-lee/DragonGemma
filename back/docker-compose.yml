@@ -1,0 +1,25 @@
+# DB 컨테이너는 없다. 주소는 `.env` 하나가 정한다 — 로컬·컨테이너·배포가 같은 사주 DB 를 본다.
+# 컨테이너 DB 를 따로 띄우면 프런트의 NextAuth(users)가 Supabase 에 쓰는 동안 백엔드는
+# 다른 DB 를 보게 된다 (분리 전 SajuStock back 의 compose 주석).
+services:
+  # 스키마를 적용하고 **끝나는** 서비스. api 는 이것이 성공한 뒤에 뜬다.
+  # 별도 서비스로 두면 **실패가 기동을 막는다** — 스키마가 어긋난 채 뜨는 것보다 낫다.
+  migrate:
+    build: .
+    command: ["alembic", "upgrade", "head"]
+    env_file:
+      - .env
+    restart: "no"
+
+  api:
+    build: .
+    # 호스트 8001 — 주식 백엔드(SajuStock/back, 8000)와 나란히 띄울 수 있게 한다.
+    ports:
+      - "8001:8000"
+    # `.env` 를 그대로 읽는다. 여기에 값을 다시 적으면 두 곳이 어긋난다.
+    env_file:
+      - .env
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped

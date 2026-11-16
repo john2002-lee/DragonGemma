@@ -1,0 +1,41 @@
+{
+  "name": "front",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint",
+    "test": "node --import ./test/register.mjs --test \"src/**/*.test.ts\"",
+    "lotto:update": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/update-lotto-draws.ts"
+  },
+  "dependencies": {
+    "@amplitude/unified": "^1.1.32",
+    "@auth/pg-adapter": "^1.11.3",
+    "@tanstack/react-query": "^5.101.4",
+    "@tosspayments/tosspayments-sdk": "^2.8.1",
+    "@types/pg": "^8.20.4",
+    "axios": "^1.19.0",
+    "next": "16.2.12",
+    "next-auth": "5.0.0-beta.32",
+    "nodemailer": "^8.0.11",
+    "pg": "^8.22.0",
+    "react": "19.2.4",
+    "react-dom": "19.2.4",
+    "react-icons": "^5.7.0",
+    "react-markdown": "^10.1.0",
+    "rehype-sanitize": "^6.0.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4",
+    "@types/node": "^20",
+    "@types/nodemailer": "^8.0.1",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "eslint": "^9",
+    "eslint-config-next": "16.2.12",
+    "tailwindcss": "^4",
+    "typescript": "^5"
+  }
+}
