@@ -3,11 +3,12 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "predev": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/kill-orphan-dev-workers.ts",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --import ./test/register.mjs --test \"src/**/*.test.ts\"",
+    "test": "node --import ./test/register.mjs --test \"src/**/*.test.ts\" \"scripts/**/*.test.ts\"",
     "lotto:update": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/update-lotto-draws.ts"
   },
   "dependencies": {
