@@ -15,7 +15,10 @@ dependencies = [
     # **유일한 DB 드라이버다.** alembic 도 async 엔진(asyncpg)으로 돈다.
     "asyncpg>=0.31.0",
     "python-dotenv>=1.2.2",
-    "google-genai>=1.0",
+    # 3.x defaults to API v1, which rejects `system_instruction`
+    # ("Developer instruction is not enabled for api version v1") — every LLM call 400s
+    # and reports fall back. Keep 2.x until llm.py pins `api_version` explicitly.
+    "google-genai>=1.0,<3",
     # 사주 엔진의 유일한 외부 의존이다. 원본 프로젝트가 쓰던 `lunar-javascript` 와
     # **같은 저자(6tail)의 파이썬 포팅본**이라 API 가 1:1 로 대응한다 —
     # `Lunar`/`Solar`/`EightChar.setSect`/`getYun` 이 그대로 있다.

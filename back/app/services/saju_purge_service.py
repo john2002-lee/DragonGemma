@@ -34,7 +34,7 @@ N일 후 파기합니다" 라고 적고 있었는데 **지우는 코드가 저�
 import logging
 from datetime import UTC, datetime, timedelta
 
-from app.core.background import schedule_once
+from app.core.background import retry_after, schedule_once
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal
 from app.domain.saju_retention import retention_cutoffs
@@ -50,6 +50,10 @@ BATCH = "saju_purge"
 #: 하루 한 번이면 충분하다. 약속이 "N일 후" 라 시간 단위 정밀도가 필요 없고,
 #: 자주 돌수록 트래픽이 적은 서비스에서 의미 없는 질의만 늘어난다.
 _MIN_INTERVAL = timedelta(days=1)
+
+#: 실패한 파기를 다시 시도할 간격. `schedule_once` 는 띄우기 **전에** 하루 뒤를 찍으므로,
+#: 앞당기지 않으면 일시적인 DB 오류 한 번에 파기가 하루 밀린다.
+_RETRY_AFTER_FAILURE = timedelta(minutes=30)
 
 
 async def purge_expired(repo: SajuOrderRepository, *, now: datetime | None = None) -> int:
@@ -88,6 +92,16 @@ async def _purge_in_new_session() -> int:
             deleted = await purge_expired(SajuOrderRepository(session))
         except Exception as exc:
             logger.exception("사주 주문 파기에 실패했습니다")
+            # 재시도부터 잡는다 — 메모리만 건드려 실패할 수 없고, 아래 정리가 무엇으로
+            # 끝나든 파기가 하루 밀리지 않게 한다.
+            retry_after(BATCH, _RETRY_AFTER_FAILURE)
+            # DB 오류가 난 트랜잭션은 이미 중단돼 있다 — 되돌리지 않으면 실패 기록마저
+            # "current transaction is aborted" 로 버려져 관리자 화면에 실패가 안 보인다.
+            # 연결이 끊긴 경우엔 롤백도 던지는데, 그 예외가 진짜 원인을 덮으면 안 된다.
+            try:
+                await session.rollback()
+            except Exception:
+                logger.warning("파기 실패 후 롤백에도 실패했습니다", exc_info=True)
             await _record(runs, ok=False, applied=0, detail=str(exc)[:200])
             raise
         await _record(

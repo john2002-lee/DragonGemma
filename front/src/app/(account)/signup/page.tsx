@@ -5,7 +5,6 @@ import { adminActorOf } from "@/lib/auth/admin";
 import { PASSWORD_MIN_LENGTH } from "@/lib/auth/password";
 import { homePathFor } from "@/lib/auth/roles";
 import { SIGNUP_ENABLED } from "@/lib/auth/signup";
-import { marketCaptionSuffix } from "@/lib/config/marketHours";
 import { masthead } from "@/lib/format";
 import { Notice } from "@/shared/components/feedback";
 import { Masthead } from "@/shared/components/layout/Masthead";
@@ -36,7 +35,7 @@ export default async function SignupPage({ searchParams }: SignupPageProps) {
   if (session?.user) redirect(homePathFor(Boolean(adminActorOf(session))));
 
   const { error, sent } = await searchParams;
-  const caption = `${masthead(new Date().toISOString())} · ${marketCaptionSuffix()}`;
+  const caption = masthead(new Date().toISOString());
 
   return (
     <main className="mx-auto flex w-full max-w-shell flex-col gap-5 px-4 pb-[30px] pt-[26px] md:px-8">

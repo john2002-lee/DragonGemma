@@ -41,7 +41,7 @@ describe("stockRedirect — 건드리지 않는 것", () => {
     "/saju/intro",
     "/saju/reports/Zm9vYmFyYmF6",
     "/talisman",
-    "/lotto",
+    "/lucky-numbers",
     "/admin",
     "/login",
     // 이름이 주식 경로로 시작할 뿐인 주소 — 경로 조각 단위로만 본다

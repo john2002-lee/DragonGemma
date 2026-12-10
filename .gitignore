@@ -128,6 +128,8 @@ test-results/
 playwright-report/
 playwright/.cache/
 blob-report/
+# Playwright MCP(에이전트 브라우저)의 스냅샷·스크린샷·콘솔 로그
+.playwright-mcp/
 
 
 # ───────────────────────────────────────────────────────────────────────────

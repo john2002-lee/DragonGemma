@@ -215,5 +215,5 @@ Write-Host "배포 완료: $url" -ForegroundColor Green
 Write-Host "  헬스체크 : $url/health"
 Write-Host "  API 문서 : $url/docs"
 Write-Host ""
-Write-Host "다음: 사주 프런트(Vercel) 의 SAJU_API_BASE_URL 을 $url/api/v1 로 바꾸고," -ForegroundColor Yellow
-Write-Host "      프런트 배포 오리진을 deploy/env.yaml 의 CORS_ORIGINS 에 추가한 뒤 다시 배포한다." -ForegroundColor Yellow
+Write-Host "다음: 사주 프런트(Vercel) 의 SAJU_API_BASE_URL 을 $url/api/v1 로 바꾸고 프런트를 다시 배포한다." -ForegroundColor Yellow
+Write-Host "      (CORS_ORIGINS 는 손대지 않는다 — 브라우저가 아니라 프런트 BFF 가 부른다. deploy/env.yaml 주석)" -ForegroundColor Yellow

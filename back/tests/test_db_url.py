@@ -8,6 +8,8 @@
 꺼져 있어도 이 계약이 검증된다.
 """
 
+import pytest
+
 from app.core.db_url import (
     is_pooler,
     is_postgres,
@@ -178,3 +180,31 @@ def test_thinking_is_only_sent_to_models_that_accept_it() -> None:
     assert supports_thinking("gemini-3-pro-preview")
     assert not supports_thinking("gemini-flash-latest")
     assert not supports_thinking("gemini-1.5-flash")
+
+
+# ── 설정 자물쇠 — `Settings` 가 Postgres 아닌 주소를 기동 시점에 막는다 ──────────
+# (분리 전 `test_postgres_dialect.py` 에 있던 것. `is_postgres` 만 보면 검증기가
+#  설정에 연결돼 있는지는 확인되지 않는다.)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "sqlite+aiosqlite:///./saju.db",
+        "sqlite:///:memory:",
+        "mysql+aiomysql://u:p@h/db",
+    ],
+)
+def test_non_postgres_database_url_is_rejected_by_settings(url: str) -> None:
+    """`.env` 에 `sqlite://` 한 줄이면 되돌아오는 길을 기동 시점에 막는다."""
+    from app.core.config import Settings
+
+    with pytest.raises(ValueError, match="Postgres"):
+        Settings(database_url=url)
+
+
+def test_postgres_database_url_is_accepted() -> None:
+    from app.core.config import Settings
+
+    url = "postgresql://u:p@aws-0-ap-northeast-1.pooler.supabase.com:6543/postgres"
+    assert Settings(database_url=url).database_url == url

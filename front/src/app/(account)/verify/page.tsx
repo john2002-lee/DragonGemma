@@ -2,7 +2,6 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { markEmailVerified } from "@/lib/auth/accounts";
 import { consumeVerificationToken, SIGNUP_ENABLED } from "@/lib/auth/signup";
-import { marketCaptionSuffix } from "@/lib/config/marketHours";
 import { masthead } from "@/lib/format";
 import { Masthead } from "@/shared/components/layout/Masthead";
 import { Icon } from "@/shared/ui";
@@ -31,7 +30,7 @@ export default async function VerifyPage({ searchParams }: VerifyPageProps) {
   if (!SIGNUP_ENABLED) notFound();
 
   const { email, token } = await searchParams;
-  const caption = `${masthead(new Date().toISOString())} · ${marketCaptionSuffix()}`;
+  const caption = masthead(new Date().toISOString());
 
   // 토큰을 먼저 소모하고, 그다음 계정을 인증 표시한다. 순서가 반대면 토큰 소모에
   // 실패했을 때 이미 인증된 계정이 남는다.

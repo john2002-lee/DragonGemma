@@ -2,11 +2,12 @@
 <#
   GitHub Actions 가 이 프로젝트에 배포할 수 있게 만든다. **한 번만 돌리면 된다.**
 
-  **사주 백엔드는 주식 백엔드와 같은 GCP 프로젝트·같은 WIF 프로바이더를 쓴다.** 둘이 같은
-  저장소(SajuStock)에 있는 동안은 주식 쪽에서 이미 돌렸다면 다시 돌릴 필요가 없다.
-  ⚠ 2026-11-16 C:\A_DragonGemma · C:\AIOT21_Stock 으로 분리했다. 둘을 **다른 GitHub 저장소**로
-  올리면 프로바이더 조건이 저장소 하나만 받으므로, 한쪽에서 -Repo 를 바꿔 돌리면 다른 쪽 CI 가
-  끊긴다 — 프로젝트별 프로바이더를 따로 만들거나 조건을 두 저장소로 넓힌 뒤 돌린다.
+  **사주 백엔드는 주식 백엔드와 같은 GCP 프로젝트·같은 WIF 풀·같은 배포 SA 를 쓰고,
+  프로바이더만 따로 둔다** (`github-actions-dragongemma`). 프로바이더 조건은 저장소 하나만
+  받으므로, 주식 쪽 프로바이더(`github-actions`)의 -Repo 를 바꿔 돌리면 주식 CI 가 끊긴다.
+  SA 바인딩은 add-iam-policy-binding 이라 덧붙기만 하므로 주식 쪽 주체를 지우지 않는다.
+  2026-11-16 C:\A_DragonGemma(john2002-lee/DragonGemma) · C:\AIOT21_Stock 으로 분리한 뒤
+  이 저장소에서 **한 번 돌려야** dragongemma-back-deploy.yml 의 인증이 통과한다.
 
   왜 키가 아니라 Workload Identity Federation 인가:
     저장소가 **공개** 다. 서비스 계정 JSON 키를 만들면 만료가 없는 자격증명이
@@ -45,10 +46,10 @@ param(
   [string]$Region   = "asia-northeast1",
   # GitHub 이 OIDC 클레임에 넣는 **정확한** 이름이어야 한다 — 대소문자까지.
   # (`gh api repos/<owner>/<repo> --jq .full_name` 로 확인한 값)
-  [string]$Repo     = "john2002-lee/sajuStock",
+  [string]$Repo     = "john2002-lee/DragonGemma",
   [string]$Branch   = "main",
   [string]$Pool     = "github",
-  [string]$Provider = "github-actions",
+  [string]$Provider = "github-actions-dragongemma",
   [string]$Deployer = "github-deployer",
   [string]$ArRepo   = "cloud-run-source-deploy"
 )

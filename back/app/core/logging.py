@@ -21,7 +21,5 @@ def configure_logging() -> None:
         level=settings.log_level.upper(),
         format="%(asctime)s %(levelname)-8s %(name)s | %(message)s",
     )
-    # yfinance/urllib이 매 호출마다 남기는 잡음 제거
-    logging.getLogger("yfinance").setLevel(logging.ERROR)
     logging.getLogger("httpx").setLevel(logging.WARNING)
     _CONFIGURED = True
