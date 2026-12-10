@@ -108,8 +108,8 @@ export const AMPLITUDE_API_KEY = process.env.NEXT_PUBLIC_AMPLITUDE_API_KEY;
  * 이 배포가 바깥 세상에 알려진 주소. 예: `https://aiot21.com`
  *
  * **절대 URL 이 필요한 곳에만 쓴다.** 화면 안의 이동은 전부 상대 경로이므로 이
- * 값을 볼 이유가 없다. 지금 쓰는 곳은 둘이다 — 토스 결제 콜백(`PayButton`, 토스가
- * 상대 경로를 거부한다)과 친구에게 보내는 공유 링크(`features/saju/model/share`).
+ * 값을 볼 이유가 없다. 지금 쓰는 곳은 친구에게 보내는 공유 링크
+ * (`features/saju/model/share`)다. PG 를 다시 붙이면 결제 콜백 주소도 이 값을 쓴다.
  *
  * 단정하지 않는다. 없으면 공유 링크는 브라우저가 보고 있는 주소로 내려가고
  * (`shareUrl` 의 `fallback`), 그 편이 빈 링크를 보내는 것보다 낫다.

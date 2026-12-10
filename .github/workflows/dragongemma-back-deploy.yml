@@ -4,7 +4,9 @@
 # 여기에는 **다른 점만** 적는다.
 #
 #   - 서비스 `dragongemma-back`, 마이그레이션 잡 `dragongemma-back-migrate`
-#   - 같은 GCP 프로젝트·같은 WIF 프로바이더·같은 배포 SA 를 쓴다 (setup-cicd 재실행 불필요)
+#   - 같은 GCP 프로젝트·같은 WIF 풀·같은 배포 SA 를 쓰고, 프로바이더는 이 저장소 전용
+#     (`github-actions-dragongemma`) 이다. 저장소가 john2002-lee/DragonGemma 로 갈라졌으므로
+#     back/deploy/setup-cicd.ps1 을 **한 번 돌려야** 인증이 통과한다.
 #   - Secret Manager 이름에 `DRAGONGEMMA_` 접두가 붙는다 (`deploy/secret-keys.txt` 머리말).
 #     바인딩은 `KEY=DRAGONGEMMA_KEY:latest` — 컨테이너 안의 이름은 접두 없이 그대로다.
 #
@@ -48,8 +50,9 @@ env:
   AR_REPO: cloud-run-source-deploy
   # Secret Manager 이름 접두. deploy.ps1 의 $SecretPrefix 와 같아야 한다.
   SECRET_PREFIX: DRAGONGEMMA_
-  # setup-cicd.ps1 이 만든 것과 일치해야 한다 (주식 쪽과 같은 값이다).
-  WIF_PROVIDER: projects/997442788415/locations/global/workloadIdentityPools/github/providers/github-actions
+  # setup-cicd.ps1 이 만든 것과 일치해야 한다. 풀·배포 SA 는 주식 쪽과 같고,
+  # 프로바이더만 이 저장소 전용이다.
+  WIF_PROVIDER: projects/997442788415/locations/global/workloadIdentityPools/github/providers/github-actions-dragongemma
   DEPLOY_SA: github-deployer@project-b6d7001f-3a61-4b53-a5d.iam.gserviceaccount.com
 
 jobs:

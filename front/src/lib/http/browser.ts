@@ -26,6 +26,9 @@ import { ApiError, toApiError, toTransportError } from "@/lib/api/errors";
 /** axios 인스턴스가 쓰던 값을 그대로 옮겼다. */
 const DEFAULT_TIMEOUT_MS = 20_000;
 
+const NETWORK_FAILURE_MESSAGE =
+  "서버에 연결하지 못했습니다. 인터넷 연결을 확인하신 뒤 다시 시도해 주세요.";
+
 export interface BffRequestOptions {
   /** 쿼리 파라미터. undefined·null·빈 문자열은 생략된다 (`lib/api` 의 규칙과 같다). */
   query?: Record<string, string | number | boolean | undefined | null>;
@@ -88,9 +91,8 @@ async function request<T>(
     if (timeout.aborted) {
       throw toTransportError("요청이 시간 내에 완료되지 않았습니다.");
     }
-    throw toTransportError(
-      error instanceof Error ? error.message : "네트워크에 연결하지 못했습니다.",
-    );
+    // 원문(`Failed to fetch` 등)은 브라우저마다 다른 영어라 화면에 올리지 않는다.
+    throw toTransportError(NETWORK_FAILURE_MESSAGE);
   }
 
   if (!response.ok) {

@@ -3,9 +3,11 @@
 사주 리포트(`saju_order_service`)와 **같은 결제 규칙**을 따른다. 그쪽 모듈 주석이
 이유를 길게 적어 두었고, 여기서는 그 규칙을 부적에 옮겨 적을 뿐이다.
 
-1. 금액은 서버가 정하고, 승인 전에 다시 대조한다 — 100원 요청으로 살 수 없게.
-2. 이미 `paid` 면 다시 승인하지 않는다 — 새로고침·뒤로가기·토스 재시도.
-3. 결과를 모르면(네트워크·5xx·이미 처리됨) 실패로 단정하지 않고 `needs_attention`.
+**지금은 결제가 스텁이다**(PG 연동 없음, 2026-12) — `confirm_payment` 가 대기 주문을
+바로 `paid` 로 만든다. PG 를 다시 붙이면 그 자리(`TODO(payment)`)에 승인을 끼운다.
+
+1. 금액은 서버가 정한다 — PG 를 붙이면 승인 전에 다시 대조한다.
+2. 이미 `paid` 면 다시 처리하지 않는다 — 새로고침·두 번 누르기.
 
 사주와 다른 점은 **전달**이다. 만들 것이 없다 — 원본은 이미 `talisman_assets` 에
 있고, 결제가 확인된 토큰으로만 나간다. 그래서 원본이 없는 부적은 **팔지 않는다**:
@@ -19,7 +21,6 @@ from datetime import UTC, datetime, timedelta
 from app.core.config import settings
 from app.core.exceptions import AppError
 from app.domain.talisman.catalog import Talisman, find_talisman
-from app.integrations.payment.toss import TossPaymentsProvider
 from app.models.talisman import TalismanOrderRow
 from app.repositories.saju_order import derive_access_token, hash_access_token, new_order_id
 from app.repositories.talisman import TalismanRepository
@@ -109,12 +110,6 @@ class TalismanFile:
     filename: str
 
 
-def _provider() -> TossPaymentsProvider:
-    if not settings.saju_payment_enabled:
-        raise TalismanPaymentDisabledError()
-    return TossPaymentsProvider(settings.toss_secret_key or "")
-
-
 def _token_for(order_id: str) -> str:
     return derive_access_token(order_id, settings.saju_access_token_secret or "")
 
@@ -148,10 +143,15 @@ async def create_order(talisman_id: str, repo: TalismanRepository) -> TalismanOr
     )
 
 
-async def confirm_payment(
-    *, order_id: str, payment_key: str, amount: int, repo: TalismanRepository
-) -> TalismanPaymentConfirmed:
-    """토스 승인 → 접근 토큰. 분기 순서는 `saju_order_service.confirm_payment` 와 같다."""
+async def confirm_payment(*, order_id: str, repo: TalismanRepository) -> TalismanPaymentConfirmed:
+    """승인(**스텁**) → 접근 토큰. 분기 순서는 `saju_order_service.confirm_payment` 와 같다.
+
+    PG 연동이 없는 동안은 대기 주문을 그대로 `paid` 로 만든다. `paid_at` 은 반드시
+    채운다 — 다운로드 기한(`talisman_download_days`)이 거기서부터 센다.
+    """
+    if not settings.saju_payment_enabled:
+        raise TalismanPaymentDisabledError()
+
     order = await repo.get(order_id)
     if order is None:
         raise TalismanOrderNotFoundError()
@@ -160,33 +160,12 @@ async def confirm_payment(
     if order.status == "paid":
         return TalismanPaymentConfirmed(access_token=_token_for(order.id))
 
-    if amount != order.amount:
-        logger.warning("부적 결제 금액 불일치 — 주문 %s", order_id)
-        raise TalismanPaymentNotConfirmedError("결제 금액이 주문과 다릅니다.")
-
-    result = await _provider().confirm(
-        payment_key=payment_key,
-        order_id=order_id,
-        amount=order.amount,
-        idempotency_key=order.idempotency_key,
-    )
-
-    if result.ambiguous or result.already_processed:
-        reason = "승인 응답 미상" if result.ambiguous else "이미 처리된 결제"
-        # `pending` 일 때만 바뀐다. 겹친 다른 승인이 그 사이 `paid` 로 만들었다면
-        # 이 미상 결과로 덮지 않는다 — 덮으면 돈을 낸 사람이 원본 대신 환불 안내를 본다.
-        if not await repo.mark_needs_attention(order, reason):
-            current = await repo.get(order_id)
-            if current is not None and current.status == "paid":
-                return TalismanPaymentConfirmed(access_token=_token_for(current.id))
-        logger.warning("부적 결제 상태 미상 — 주문 %s (%s)", order_id, reason)
-        raise TalismanPaymentNeedsAttentionError()
-
-    if not result.paid:
-        logger.info("부적 결제 거절 — 주문 %s (status=%s)", order_id, result.status)
-        raise TalismanPaymentNotConfirmedError("결제가 완료되지 않았습니다.")
-
-    await repo.mark_paid(order, result.payment_key, datetime.now(UTC))
+    # TODO(payment): PG 를 붙이면 여기서 승인한다 — 요청 금액을 `order.amount` 와
+    # 대조하고(불일치·거절은 `TalismanPaymentNotConfirmedError`), 결과가 미상이면
+    # `repo.mark_needs_attention` 으로 사람에게 넘긴다(겹친 승인이 이미 `paid` 로
+    # 만들었으면 덮지 않는다). 승인된 결제 키를 아래 `mark_paid` 에 넘긴다.
+    # 토스 구현은 커밋 `c9630a9` 의 `app/integrations/payment/toss.py` 와 이 함수의 이전 판에 있다.
+    await repo.mark_paid(order, None, datetime.now(UTC))
     return TalismanPaymentConfirmed(access_token=_token_for(order.id))
 
 

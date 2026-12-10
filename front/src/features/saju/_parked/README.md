@@ -24,11 +24,12 @@ SajuService 원본과 같은 모양(입력 → 티저 → 웹툰 리포트)으�
 
 - 백엔드 `POST /api/v1/saju/chart` 응답의 `profile` 필드 (6축 초안)
 - 백엔드 `domain/saju/profile_mapping.py` (매핑 규칙 + 테스트)
-- 백엔드 `PUT /api/v1/profile` (저장)
-- 프런트 BFF `/api/profile`
-- `domain/fit.py` · `domain/verdict.py` (성향 × 종목 결합)
+**2026-11-16 분리 이후 이 저장소에 없는 것:** 저장 API `PUT /api/v1/profile`,
+`domain/fit.py` · `domain/verdict.py` (성향 × 종목 결합)는 주식 백엔드(AIOT21_Stock)에만
+남았고, 그쪽으로 이어지던 프런트 BFF `/api/profile` 은 2026-12-02 에 지웠다.
 
-즉 **화면만 빠져 있습니다.** 되살리려면 이 폴더의 컴포넌트를 다시 붙이면 됩니다.
+즉 되살리려면 이 폴더의 컴포넌트를 다시 붙이는 것만으로는 안 되고, 저장할 백엔드와
+BFF 라우트를 함께 다시 만들어야 합니다.
 
 ## 되살릴 때 고쳐야 하는 것
 

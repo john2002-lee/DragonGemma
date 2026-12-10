@@ -1,15 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useId, useState } from "react";
-import { ANONYMOUS, loadTossPayments } from "@tosspayments/tosspayments-sdk";
+import { useRouter } from "next/navigation";
+import { useCallback, useId, useRef, useState } from "react";
 import { ApiError, bff } from "@/lib/http/browser";
-import {
-  CHECKOUT_CONFIGURED,
-  CHECKOUT_UNAVAILABLE_NOTICE,
-  IS_TEST_PAYMENT,
-  TEST_PAYMENT_NOTICE,
-} from "@/lib/config/payment-mode";
+import { PAYMENT_STUB_NOTICE } from "@/lib/config/payment-mode";
+import { NoticeDialog } from "@/shared/ui";
 import {
   TALISMAN_DELIVERY_NOTE,
   TALISMAN_EFFICACY_NOTICE,
@@ -19,31 +15,35 @@ import {
   TALISMAN_REFUND_LIMIT,
 } from "@/shared/legal/talisman";
 import type { TalismanItem } from "../model/catalog";
+import { orderPath } from "../model/checkout";
 
 /**
- * 부적 결제 패널 — 고지 · 동의 · 결제 수단 · 결제 버튼.
+ * 부적 결제 패널 — 고지 · 동의 · 결제 버튼.
  *
- * 흐름은 사주의 `PayButton` 과 같다: **서버가 주문번호와 금액을 정하고**, 브라우저는
- * 그 값으로 토스 결제창(리다이렉트)을 연다. 돌아오는 자리는 `/talisman/pay/success`.
+ * **지금은 PG 연동이 없다**(`lib/config/payment-mode`). 버튼을 누르면 "결제 기능은
+ * 아직 미구현 중입니다." 팝업이 뜨고, [확인]을 누르면 결제가 끝난 것으로 보고 이어 간다:
+ *
+ *   주문 생성(`/api/talismans/orders`) → 승인 스텁(`/api/talismans/payments/confirm`) →
+ *   `/talisman/orders/{token}` (다운로드는 원래 흐름 그대로)
+ *
+ * 금액과 주문번호는 **서버가 정한다.** PG 를 다시 붙여도 이 순서는 그대로다.
+ *
+ * TODO(payment): PG 를 붙이면 [확인] 자리에서 PG 결제창을 열고(금액·주문명은 주문이
+ * 준 값), 성공 페이지에서 승인을 부른 뒤 `orderPath(token)` 으로 보낸다. 토스 구현은
+ * 커밋 `c9630a9` 의 이 파일과 `TalismanPaySuccess` 에 있다.
  *
  * 사주 컴포넌트를 가져다 쓰지 않는다. 부적은 사주와 별개 상품이고, 사주 feature 를
  * 접을 때 이 화면이 함께 깨지면 안 된다(로또와 같은 규칙).
  */
 
-type PaymentMethod = "CARD" | "TRANSFER";
-
-const METHODS: { value: PaymentMethod; label: string }[] = [
-  { value: "CARD", label: "카드" },
-  { value: "TRANSFER", label: "계좌이체" },
-];
-
-const CLIENT_KEY = process.env.NEXT_PUBLIC_TOSS_CLIENT_KEY;
-const APP_ORIGIN = process.env.NEXT_PUBLIC_APP_ORIGIN;
-
 interface OrderCreated {
   order_id: string;
   amount: number;
   order_name: string;
+}
+
+interface PaymentConfirmed {
+  access_token: string;
 }
 
 const NOTES: readonly string[] = [
@@ -53,49 +53,52 @@ const NOTES: readonly string[] = [
 ];
 
 export function TalismanCheckout({ item }: { item: TalismanItem }) {
+  const router = useRouter();
   const [agreed, setAgreed] = useState(false);
-  const [method, setMethod] = useState<PaymentMethod>("CARD");
+  const [dialogOpen, setDialogOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const agreeId = useId();
+  /** 이미 만든 주문. 확정 실패 뒤 재시도는 이것을 다시 확정한다(확정은 멱등 — `PayButton` 주석). */
+  const pendingOrderId = useRef<string | null>(null);
+  /** 키 반복 등으로 [확인]이 두 번 들어와도 한 번만 진행한다. */
+  const inFlight = useRef(false);
 
-  async function handlePay() {
+  function handlePay() {
     setError(null);
-    // `CHECKOUT_CONFIGURED` 가 참이면 둘 다 있다. 타입을 좁히려는 검사다.
-    if (!CHECKOUT_CONFIGURED || !CLIENT_KEY || !APP_ORIGIN) {
-      setError(CHECKOUT_UNAVAILABLE_NOTICE);
-      return;
-    }
+    setDialogOpen(true);
+  }
+
+  const handleDismiss = useCallback(() => setDialogOpen(false), []);
+
+  async function handleConfirm() {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setDialogOpen(false);
     setLoading(true);
     try {
-      const order = await bff.post<OrderCreated>("/api/talismans/orders", {
-        talisman_id: item.id,
-      });
-      if (!order) throw new Error("주문을 만들지 못했습니다.");
-
-      const tossPayments = await loadTossPayments(CLIENT_KEY);
-      const payment = tossPayments.payment({ customerKey: ANONYMOUS });
-      const request = {
-        // 금액·주문명은 **서버가 준 값**이다. 화면의 표시용 가격을 싣지 않는다.
-        amount: { currency: "KRW", value: order.amount } as const,
-        orderId: order.order_id,
-        orderName: order.order_name,
-        successUrl: `${APP_ORIGIN}/talisman/pay/success`,
-        failUrl: `${APP_ORIGIN}/talisman/pay/fail`,
-      };
-      // 수단별 오버로드가 리터럴 `method` 를 요구한다(`PayButton` 주석).
-      if (method === "CARD") {
-        await payment.requestPayment({ method: "CARD", ...request });
-      } else {
-        await payment.requestPayment({ method: "TRANSFER", ...request });
+      if (pendingOrderId.current === null) {
+        const order = await bff.post<OrderCreated>("/api/talismans/orders", {
+          talisman_id: item.id,
+        });
+        if (!order) throw new Error("주문을 만들지 못했습니다.");
+        pendingOrderId.current = order.order_id;
       }
+
+      const confirmed = await bff.post<PaymentConfirmed>("/api/talismans/payments/confirm", {
+        order_id: pendingOrderId.current,
+      });
+      if (!confirmed) throw new Error("주문을 확정하지 못했습니다.");
+
+      router.replace(orderPath(confirmed.access_token));
     } catch (err) {
       setError(
         err instanceof ApiError
           ? err.message
-          : "결제를 시작할 수 없습니다. 잠시 후 다시 시도해 주세요.",
+          : "주문을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.",
       );
       setLoading(false);
+      inFlight.current = false;
     }
   }
 
@@ -138,43 +141,16 @@ export function TalismanCheckout({ item }: { item: TalismanItem }) {
         </span>
       </label>
 
-      <div role="group" aria-label="결제 수단" className="mt-4 flex gap-1 rounded-pill bg-surface p-1">
-        {METHODS.map((opt) => (
-          <button
-            key={opt.value}
-            type="button"
-            aria-pressed={opt.value === method}
-            onClick={() => setMethod(opt.value)}
-            className={
-              "flex min-h-[var(--tap)] flex-1 items-center justify-center rounded-pill px-4 text-sm font-semibold transition " +
-              (opt.value === method ? "bg-gold-gradient text-on-primary shadow-card-sm" : "text-ink-body")
-            }
-          >
-            {opt.label}
-          </button>
-        ))}
-      </div>
-
-      {CHECKOUT_CONFIGURED ? (
-        <button
-          type="button"
-          onClick={handlePay}
-          disabled={!agreed || loading}
-          className="mt-4 w-full rounded-pill bg-button-gradient px-6 py-3.5 text-[15px] font-bold text-on-primary shadow-cta transition-opacity disabled:opacity-60"
-        >
-          {loading
-            ? "결제창을 여는 중…"
-            : `${TALISMAN_PRICE.toLocaleString("ko-KR")}원 결제하고 받기`}
-        </button>
-      ) : (
-        <p className="mt-4 text-center text-[13px] text-muted">{CHECKOUT_UNAVAILABLE_NOTICE}</p>
-      )}
-
-      {IS_TEST_PAYMENT && (
-        <p className="mt-3 text-center text-[12.5px] font-semibold leading-relaxed text-gold-text-strong">
-          {TEST_PAYMENT_NOTICE}
-        </p>
-      )}
+      <button
+        type="button"
+        onClick={handlePay}
+        disabled={!agreed || loading}
+        className="mt-4 w-full rounded-pill bg-button-gradient px-6 py-3.5 text-[15px] font-bold text-on-primary shadow-cta transition-opacity disabled:opacity-60"
+      >
+        {loading
+          ? "주문을 처리하는 중…"
+          : `${TALISMAN_PRICE.toLocaleString("ko-KR")}원 결제하고 받기`}
+      </button>
 
       {error && (
         <p
@@ -184,6 +160,13 @@ export function TalismanCheckout({ item }: { item: TalismanItem }) {
           {error}
         </p>
       )}
+
+      <NoticeDialog
+        open={dialogOpen}
+        message={PAYMENT_STUB_NOTICE}
+        onConfirm={handleConfirm}
+        onDismiss={handleDismiss}
+      />
     </div>
   );
 }

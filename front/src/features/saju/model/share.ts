@@ -71,8 +71,7 @@ export type ShareOutcome = "shared" | "copied" | "cancelled" | "unsupported" | "
 /**
  * 친구에게 보낼 주소.
  *
- * 빌드에 박힌 `NEXT_PUBLIC_APP_ORIGIN` 을 우선한다(`PayButton` 이 토스 콜백 주소에
- * 쓰는 것과 같은 값). 없으면 브라우저가 보고 있는 주소를 쓴다 — 로컬·프리뷰
+ * 빌드에 박힌 `NEXT_PUBLIC_APP_ORIGIN` 을 우선한다. 없으면 브라우저가 보고 있는 주소를 쓴다 — 로컬·프리뷰
  * 배포에서 링크가 빈 채로 나가지 않게 하는 안전망이다.
  *
  * 끝의 슬래시는 떨어뜨린다. 채팅창에 붙은 `aiot21.com/` 은 손으로 적은 것처럼

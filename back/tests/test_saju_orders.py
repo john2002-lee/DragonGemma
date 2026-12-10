@@ -18,13 +18,14 @@ from typing import Any
 
 import pytest
 
+from app.core.config import settings
 from app.domain.saju.followup import MAX_FOLLOW_UPS
-from app.integrations.payment.toss import PaymentResult
 from app.schemas.saju import BirthInput
 from app.services import saju_job_store, saju_order_service
 from app.services.saju_order_service import (
     NoFollowUpSlotsError,
     OrderNotFoundError,
+    PaymentDisabledError,
     PaymentNeedsAttentionError,
     ReportGeneratingError,
     ReportNotReadyError,
@@ -183,42 +184,17 @@ class FakeRepo:
         row.status = "failed"
 
 
-class FakeProvider:
-    """토스 대역. **불렸는지**가 중요하다 — 금액 검증은 승인 앞에 있어야 한다."""
-
-    def __init__(self, result: PaymentResult):
-        self.result = result
-        self.calls = 0
-
-    async def confirm(self, **_kwargs):
-        self.calls += 1
-        return self.result
-
-    async def query(self, **_kwargs):  # pragma: no cover - 이 파일이 쓰지 않는다
-        return self.result
-
-
-def toss_result(**overrides) -> PaymentResult:
-    """`PaymentResult` 는 필드가 여덟 개이고 전부 필수다. 테스트가 신경 쓰는 것은
-    그중 셋(`paid`·`ambiguous`·`already_processed`)이라 나머지는 여기서 채운다."""
-    base = {
-        "order_id": "order-1",
-        "paid": True,
-        "amount": 9900,
-        "currency": "KRW",
-        "payment_key": "pk-1",
-        "status": "DONE",
-        "already_processed": False,
-        "ambiguous": False,
-    }
-    return PaymentResult(**{**base, **overrides})
-
-
 @pytest.fixture(autouse=True)
 def clean_jobs():
     saju_job_store.reset_for_tests()
     yield
     saju_job_store.reset_for_tests()
+
+
+@pytest.fixture(autouse=True)
+def selling(monkeypatch):
+    """주문을 받을 수 있는 상태 — 승인 스텁도 이 조건을 본다."""
+    monkeypatch.setattr(settings, "saju_access_token_secret", "s3cret", raising=False)
 
 
 async def ask_llm(_system: str, _user: str) -> str:  # pragma: no cover
@@ -229,126 +205,71 @@ async def ask_llm(_system: str, _user: str) -> str:  # pragma: no cover
 
 
 class TestConfirmPayment:
-    @pytest.mark.asyncio
-    async def test_amount_mismatch_is_rejected_before_touching_toss(self, monkeypatch):
-        """금액이 다르면 **승인을 시도하지도 않는다.**
-
-        순서가 뒤집히면 100원짜리 요청으로 결제가 먼저 승인되고, 그다음에 거절된다 —
-        돈은 이미 움직인 뒤다.
-        """
-        repo = FakeRepo(FakeOrder())
-        provider = FakeProvider(toss_result())
-        monkeypatch.setattr(saju_order_service, "_provider", lambda: provider)
-
-        with pytest.raises(ReportNotReadyError):
-            await confirm_payment(
-                order_id="order-1",
-                payment_key="pk",
-                amount=100,
-                repo=repo,
-                ask_llm=ask_llm,
-            )
-
-        assert provider.calls == 0
-        assert repo.marked_paid == 0
+    """승인 **스텁**. PG 연동이 없는 동안 확인 버튼 = 결제 완료로 본다."""
 
     @pytest.mark.asyncio
-    async def test_already_paid_order_is_not_charged_again(self, monkeypatch):
-        """이미 결제된 주문은 승인을 건너뛴다.
-
-        새로고침·뒤로가기·토스 재시도가 전부 이 경로로 온다.
-        """
-        repo = FakeRepo(FakeOrder(status="paid"), report=FakeReport())
-        provider = FakeProvider(toss_result())
-        monkeypatch.setattr(saju_order_service, "_provider", lambda: provider)
-
-        result = await confirm_payment(
-            order_id="order-1",
-            payment_key="pk",
-            amount=9900,
-            repo=repo,
-            ask_llm=ask_llm,
-        )
-
-        assert provider.calls == 0
-        assert result.ready is True
-        assert result.access_token
-
-    @pytest.mark.asyncio
-    async def test_confirmed_payment_returns_token_without_waiting_for_report(
+    async def test_pending_order_becomes_paid_and_returns_token_without_waiting(
         self, monkeypatch
     ):
-        """**승인이 리포트를 기다리지 않는다.**
-
-        이 테스트가 지키는 것: 승인 응답에 리포트가 없어도 토큰은 있다. 예전에는 둘이
-        한 요청이라 리포트 생성(36초)이 끝나야 결제 성공을 알 수 있었고, 그 사이
-        연결이 끊기면 돈은 나갔는데 화면은 실패였다.
+        """대기 주문은 결제 없이 `paid` 가 되고, 토큰은 리포트를 기다리지 않고 나간다.
 
         `ask_llm` 은 불리면 실패하는 대역이다 — 그런데도 통과한다는 것이 곧 이
         요청이 생성을 기다리지 않았다는 증거다.
         """
         repo = FakeRepo(FakeOrder())
-        provider = FakeProvider(toss_result())
-        monkeypatch.setattr(saju_order_service, "_provider", lambda: provider)
-        # 백그라운드 생성이 실제로 돌지 않게 한다 — 여기서 보려는 것은 반환 계약이다.
-        monkeypatch.setattr(saju_order_service, "_spawn_report_generation", lambda *_: None)
-
-        result = await confirm_payment(
-            order_id="order-1",
-            payment_key="pk-1",
-            amount=9900,
-            repo=repo,
-            ask_llm=ask_llm,
+        spawned: list[str] = []
+        monkeypatch.setattr(
+            saju_order_service,
+            "_spawn_report_generation",
+            lambda order_id, _ask: spawned.append(order_id),
         )
 
-        assert provider.calls == 1
+        result = await confirm_payment(order_id="order-1", repo=repo, ask_llm=ask_llm)
+
         assert repo.marked_paid == 1
+        assert repo.order is not None
+        assert repo.order.status == "paid"
+        assert repo.order.payment_key is None
+        assert spawned == ["order-1"]
         assert result.ready is False
         assert result.access_token
 
     @pytest.mark.asyncio
-    async def test_ambiguous_result_needs_attention_and_is_not_a_failure(
-        self, monkeypatch
-    ):
-        """승인 결과가 미상이면 **모른다**고 기록한다. 자동 환불하지 않는다."""
-        repo = FakeRepo(FakeOrder())
-        provider = FakeProvider(toss_result(paid=False, status="UNKNOWN", ambiguous=True))
-        monkeypatch.setattr(saju_order_service, "_provider", lambda: provider)
+    async def test_already_paid_order_is_not_marked_again(self):
+        """새로고침·두 번 누르기가 전부 이 경로로 온다. 같은 토큰, 재처리 없음."""
+        repo = FakeRepo(FakeOrder(status="paid"), report=FakeReport())
+
+        result = await confirm_payment(order_id="order-1", repo=repo, ask_llm=ask_llm)
+
+        assert repo.marked_paid == 0
+        assert result.ready is True
+        assert result.access_token
+
+    @pytest.mark.asyncio
+    async def test_needs_attention_order_is_refused(self):
+        """사람이 확인 중인 주문은 스텁이 덮어쓰지 않는다."""
+        repo = FakeRepo(FakeOrder(status="needs_attention"))
 
         with pytest.raises(PaymentNeedsAttentionError):
-            await confirm_payment(
-                order_id="order-1",
-                payment_key="pk",
-                amount=9900,
-                repo=repo,
-                ask_llm=ask_llm,
-            )
+            await confirm_payment(order_id="order-1", repo=repo, ask_llm=ask_llm)
 
-        assert repo.attention == ["승인 응답 미상"]
         assert repo.marked_paid == 0
 
     @pytest.mark.asyncio
-    async def test_rejected_payment_leaves_the_order_pending(self, monkeypatch):
-        """거절은 **확정된 실패**다 — `needs_attention` 이 아니다.
+    async def test_unknown_order_is_not_found(self):
+        with pytest.raises(OrderNotFoundError):
+            await confirm_payment(order_id="nope", repo=FakeRepo(None), ask_llm=ask_llm)
 
-        둘을 섞으면 사람이 대조할 목록에 단순 카드 거절이 쌓인다.
-        """
+    @pytest.mark.asyncio
+    async def test_refused_when_orders_are_disabled(self, monkeypatch):
+        """토큰 비밀키가 없으면 산 것을 열 수 없다 — 승인도 하지 않는다."""
+        monkeypatch.setattr(settings, "saju_access_token_secret", None, raising=False)
         repo = FakeRepo(FakeOrder())
-        provider = FakeProvider(toss_result(paid=False, status="ABORTED"))
-        monkeypatch.setattr(saju_order_service, "_provider", lambda: provider)
 
-        with pytest.raises(ReportNotReadyError):
-            await confirm_payment(
-                order_id="order-1",
-                payment_key="pk",
-                amount=9900,
-                repo=repo,
-                ask_llm=ask_llm,
-            )
+        with pytest.raises(PaymentDisabledError):
+            await confirm_payment(order_id="order-1", repo=repo, ask_llm=ask_llm)
 
-        assert repo.attention == []
-        assert repo.order is not None
-        assert repo.order.status == "pending"
+        assert repo.marked_paid == 0
 
 
 class TestReadPaidReport:

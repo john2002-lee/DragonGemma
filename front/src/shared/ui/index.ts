@@ -10,4 +10,5 @@ export { button, type ButtonStyleOptions } from "./Button";
 export { Meter, type MeterProps } from "./Meter";
 export { CountUp, type CountUpProps } from "./CountUp";
 export { segmented, type SegmentedOptions } from "./Segmented";
+export { NoticeDialog, type NoticeDialogProps } from "./NoticeDialog";
 export { TEXT_CLASS, smaller, type TextSize } from "./text";

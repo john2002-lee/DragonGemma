@@ -31,16 +31,17 @@ BIRTH = BirthInput(
 
 @pytest.fixture
 def selling(monkeypatch: pytest.MonkeyPatch) -> None:
-    """결제를 팔 수 있는 상태 — 키 둘 다 있음(`saju_payment_enabled` 의 조건)."""
-    monkeypatch.setattr(settings, "toss_secret_key", "test_sk_x", raising=False)
+    """주문을 받을 수 있는 상태 — 토큰 비밀키만 있으면 된다(`saju_payment_enabled` 의 조건).
+
+    PG 연동이 없는 동안 결제는 스텁이다. 비밀키가 있어야 산 것을 열 토큰을 낼 수 있다.
+    """
     monkeypatch.setattr(settings, "saju_access_token_secret", "s3cret", raising=False)
     assert settings.saju_payment_enabled
 
 
 @pytest.fixture
 def not_selling(monkeypatch: pytest.MonkeyPatch) -> None:
-    """토스 키가 없는 개발·프리뷰 환경."""
-    monkeypatch.setattr(settings, "toss_secret_key", None, raising=False)
+    """토큰 비밀키가 없는 개발·프리뷰 환경."""
     monkeypatch.setattr(settings, "saju_access_token_secret", None, raising=False)
     assert not settings.saju_payment_enabled
 

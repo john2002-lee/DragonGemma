@@ -113,7 +113,7 @@ class SajuOrderRepository:
         stmt = select(SajuOrderRow).where(SajuOrderRow.access_token_hash == token_hash)
         return (await self._db.execute(stmt)).scalar_one_or_none()
 
-    async def mark_paid(self, row: SajuOrderRow, payment_key: str) -> SajuOrderRow:
+    async def mark_paid(self, row: SajuOrderRow, payment_key: str | None) -> SajuOrderRow:
         row.status = "paid"
         row.payment_key = payment_key
         row.attention_reason = None

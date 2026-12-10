@@ -14,7 +14,6 @@
     "@amplitude/unified": "^1.1.32",
     "@auth/pg-adapter": "^1.11.3",
     "@tanstack/react-query": "^5.101.4",
-    "@tosspayments/tosspayments-sdk": "^2.8.1",
     "@types/pg": "^8.20.4",
     "axios": "^1.19.0",
     "next": "16.2.12",

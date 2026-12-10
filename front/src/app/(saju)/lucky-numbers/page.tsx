@@ -4,11 +4,11 @@ import type { Metadata } from "next";
 import { getLottoSnapshot, LottoSection } from "@/features/lotto/server";
 
 /**
- * `/lotto` — 로또 조합 화면.
+ * `/lucky-numbers` — 행운의 번호 화면 (2026-12-02 `/lotto` 에서 옮겼다. PG 심사가 복권 연상 주소를 문제 삼아 옛 주소는 404 로 둔다).
  *
  * ## 왜 `(saju)` 그룹 안인가
  *
- * 라우트 그룹은 URL 에 나타나지 않으므로 이 파일이 곧 `/lotto` 이고, 동시에 사주
+ * 라우트 그룹은 URL 에 나타나지 않으므로 이 파일이 곧 `/lucky-numbers` 이고, 동시에 사주
  * 셸(헤더 · 금빛 팔레트 · 푸터)을 그대로 입는다. 새 그룹을 만들면 레이아웃과
  * 팔레트를 복제해야 하는데, 두 화면이 같은 사이트로 보여야 하는 마당에 갈라 둘
  * 이유가 없다.

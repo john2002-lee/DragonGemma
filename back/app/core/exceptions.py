@@ -28,48 +28,6 @@ class AppError(Exception):
         super().__init__(self.message)
 
 
-class StockNotFoundError(AppError):
-    status_code = 404
-    code = "stock_not_found"
-    message = "주가 데이터를 찾을 수 없습니다. 예: AAPL, MSFT, 005930.KS"
-
-
-class UnsupportedTimeframeError(AppError):
-    status_code = 400
-    code = "unsupported_timeframe"
-    message = "지원하지 않는 조회 단위입니다."
-
-
-class UnsupportedPeriodError(AppError):
-    status_code = 400
-    code = "unsupported_period"
-    message = "지원하지 않는 조회 기간입니다."
-
-
-class InvalidDateRangeError(AppError):
-    status_code = 400
-    code = "invalid_date_range"
-    message = "시작일은 종료일보다 늦을 수 없습니다."
-
-
-class UnsupportedMarketCategoryError(AppError):
-    status_code = 400
-    code = "unsupported_market_category"
-    message = "지원하지 않는 시장 구분입니다."
-
-
-class MarketDataUnavailableError(AppError):
-    status_code = 503
-    code = "market_data_unavailable"
-    message = "시장 데이터를 불러오지 못했습니다."
-
-
-class ProviderUnavailableError(AppError):
-    status_code = 503
-    code = "provider_unavailable"
-    message = "시세 공급자를 사용할 수 없습니다."
-
-
 class LLMUnavailableError(AppError):
     """LLM 호출이 실패했고 규칙 기반 대체도 불가능한 경우."""
 

@@ -196,7 +196,7 @@ export default function PrivacyPolicyPage() {
 
         <p className="pt-2">
           결제수단 정보(카드번호 등)는 서비스가 직접 수집·저장하지 않으며,
-          결제대행사(토스페이먼츠)가 처리합니다.
+          포트원(PortOne)을 통해 연결된 결제대행사(PG)가 처리합니다.
         </p>
       </Section>
 
@@ -259,9 +259,11 @@ export default function PrivacyPolicyPage() {
             이용하시는 경우, 위 계산 결과와 함께 직접 입력하신 질문 내용도 별도의 비식별
             처리 없이 그대로 전달됩니다.
           </li>
+          {/* PG 계약이 확정되면(포트원 경유 KCP·나이스·스마트로·KICC·웰컴 중) 그 회사명을
+              여기 적는다 — 처리위탁은 수탁자를 특정해야 한다. 2026-12-02 토스에서 전환 중. */}
           <li>
-            <strong className="font-semibold text-ink">토스페이먼츠</strong> — 결제 승인 및
-            처리를 위해 결제 정보를 전달·처리합니다.
+            <strong className="font-semibold text-ink">포트원(PortOne) 및 결제대행사(PG)</strong>{" "}
+            — 결제 요청·승인 및 처리를 위해 결제 정보를 전달·처리합니다.
           </li>
           <li>
             <strong className="font-semibold text-ink">Amplitude</strong> — 이용 현황 통계와

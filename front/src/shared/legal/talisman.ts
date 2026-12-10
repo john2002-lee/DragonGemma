@@ -22,23 +22,24 @@ export interface TalismanProduct {
  * 접을 때 약관이 딸려 죽는다).
  */
 //
-// 설명은 효과를 **단정하지 않는다**("잘 되는"·"막아 주는" 이 아니라 "~를 비는").
-// 효능 단정은 표시광고법상 과장 광고다. `catalog.test.ts` 가 이 형식을 지킨다.
+// 설명은 효과를 **말하지 않는다** — 무엇을 그린 이미지인가만 적는다. "액운을 물리고"
+// 같은 기원 표현도 효능을 암시해 약관의 "효과 보장 없음" 과 어긋나고 PG 심사에도
+// 걸린다(2026-12-02). `catalog.test.ts` 가 이 형식을 지킨다.
 export const TALISMAN_PRODUCTS: readonly TalismanProduct[] = [
   {
     id: "jinheung",
     name: "진흥부적",
-    description: "만사형통(萬事亨通) — 하시는 모든 일이 막힘없이 풀리기를 비는 부적",
+    description: "만사형통(萬事亨通)의 글귀를 담아 그린 소장용 부적 이미지",
   },
   {
     id: "heukgeum",
     name: "흑금수호인장",
-    description: "벽사수호(辟邪守護) — 액운과 삿된 기운을 물리고 평안을 비는 수호 인장",
+    description: "벽사수호(辟邪守護)의 글귀를 흑금 색조로 그린 소장용 인장 이미지",
   },
   {
     id: "silver",
     name: "실버수호창",
-    description: "무병강녕(無病康寧) — 어르신의 액운을 물리고 건강과 평안을 비는 부적",
+    description: "무병강녕(無病康寧)의 글귀를 은빛으로 담은 소장용 부적 이미지",
   },
 ];
 

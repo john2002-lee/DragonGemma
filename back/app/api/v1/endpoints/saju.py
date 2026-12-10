@@ -144,7 +144,7 @@ def _deny_unpaid_full_reading(birth: BirthInput | None) -> None:
 
     ## 결제를 팔 수 없는 환경에서는 열어 둔다
 
-    토스 키가 없는 개발·프리뷰 환경에서는 `saju_payment_enabled` 가 거짓이고,
+    토큰 비밀키가 없는 개발·프리뷰 환경에서는 `saju_payment_enabled` 가 거짓이고,
     그때는 화면도 무료 경로를 그린다(`PurchaseCard`). 살 방법이 없는데 막으면
     제품을 아예 볼 수 없다.
 
@@ -464,25 +464,17 @@ async def create_saju_order(
 async def confirm_saju_payment(
     payload: SajuConfirmRequest, repo: SajuOrderRepo
 ) -> SajuPaymentConfirmed:
-    """토스 승인 → 접근 토큰 반환. **리포트를 기다리지 않는다.**
+    """승인(**스텁**) → 접근 토큰 반환. **리포트를 기다리지 않는다.**
 
-    승인은 1초 남짓이고 리포트 생성은 36초다. 예전에는 둘이 한 요청이라 **결제가
-    됐는지조차 37초 동안 알 수 없었고**, 그 사이 연결이 끊기면 돈은 나갔는데 화면은
-    실패를 띄웠다. 결제 화면에서 그것은 가장 나쁜 실패 방식이다.
+    PG 연동이 없는 동안은 결제 없이 주문을 `paid` 로 만든다 — 화면이 "결제 기능은
+    아직 미구현 중입니다" 를 띄우고 확인을 받은 뒤에 부른다
+    (`saju_order_service.confirm_payment` 의 `TODO(payment)`).
 
-    이제 승인이 확정되는 즉시 토큰이 내려가고, 리포트는 뒤에서 만들어 저장된다.
-    `ready` 가 거짓이면 화면이 `GET /saju/reports/{token}` 을 폴링한다.
-
-    **같은 요청이 두 번 와도 두 번 긁지 않는다.** 이미 `paid` 인 주문이면 승인을
-    건너뛴다 — 새로고침·뒤로가기·토스 재시도가 전부 이 경로로 온다.
-
-    승인 결과가 미상이면(네트워크·타임아웃·5xx·이미 처리됨) 409 `needs_attention`
-    이다. **실패가 아니라 모른다는 뜻**이고, 자동 환불하지 않고 사람이 대조한다.
+    토큰은 즉시 내려가고 리포트는 뒤에서 만들어 저장된다. `ready` 가 거짓이면 화면이
+    `GET /saju/reports/{token}` 을 폴링한다. 같은 요청이 두 번 와도 다시 처리하지 않는다.
     """
     return await saju_order_service.confirm_payment(
         order_id=payload.order_id,
-        payment_key=payload.payment_key,
-        amount=payload.amount,
         repo=repo,
         ask_llm=_ask_report_llm,
     )

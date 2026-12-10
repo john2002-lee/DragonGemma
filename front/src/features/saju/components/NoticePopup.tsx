@@ -2,7 +2,6 @@
 
 import { useId, useState, useSyncExternalStore } from "react";
 import { Icon } from "@/shared/ui";
-import { IS_TEST_PAYMENT, TEST_PAYMENT_NOTICE } from "@/lib/config/payment-mode";
 import { Shaman } from "./Shaman";
 
 /**
@@ -22,7 +21,7 @@ import { Shaman } from "./Shaman";
  *
  * ## 이 팝업은 **조건 없이 뜬다** — 내릴 때는 손으로 내린다
  *
- * 앞의 고지는 `IS_TEST_PAYMENT` 에서 파생돼 라이브 키를 넣는 순간 저절로 사라졌다.
+ * 앞의 고지(테스트 결제 안내)는 토스 키에서 파생돼 라이브 키를 넣는 순간 저절로 사라졌다.
  * 이 인사에는 그렇게 쓸 값이 없다 — 이벤트는 키에도 가격에도 묶여 있지 않다.
  * 그래서 `active` 로 `true` 가 그대로 넘어온다(`app/(saju)/page.tsx`).
  *
@@ -30,18 +29,6 @@ import { Shaman } from "./Shaman";
  * 내릴 때가 되면 호출부의 한 줄을 지워야 한다. 날짜로 자동 종료하려면 서버 시각으로
  * 판정해 내려보내야 한다 — 화면이 `new Date()` 를 보면 기기 시계를 옮기는 것만으로
  * 기간이 바뀌므로, 지워진 `isFreeEvent` 가 그렇게 돼 있었다.
- *
- * ## 테스트 결제 고지는 여기서 사라지지 않는다
- *
- * 앞의 고지가 이 자리를 쓰고 있었으므로, 문구를 인사로 바꾸면 그 사실을 말할 곳이
- * 준다. 그래서 테스트 키로 도는 빌드에서는 **인사 아래에 한 줄로 남긴다.**
- *
- * **지금 운영이 그 빌드다** (`NEXT_PUBLIC_TOSS_CLIENT_KEY` 가 `test_ck_`). 결제창은
- * 진짜로 열리지만 카드가 긁히지 않으므로, 이 줄은 스테이징 전용이 아니라 실제
- * 방문자가 보는 문장이다. 라이브 키로 바꿔 다시 빌드하면 저절로 사라진다.
- *
- * 그것이 유일한 고지는 아니다 — 같은 문장이 결제 버튼 바로 아래에도 있고
- * (`PayButton`) **그쪽이 진짜 고지**다: 돈이 걸리는 순간에 눈앞에 있고 닫을 수 없다.
  *
  * ## 닫으면 다시 뜨지 않는다
  *
@@ -120,7 +107,7 @@ export interface NoticePopupProps {
    *
    * 조건이 없는데도 prop 을 남겨 두는 이유: 이 컴포넌트가 "무엇을 근거로 뜨는지" 를
    * 부르는 쪽이 정하게 하는 편이, 다음 고지가 생겼을 때 컴포넌트를 다시 열지 않아도
-   * 되게 한다. 앞의 고지는 `IS_TEST_PAYMENT` 를 여기로 넘겼다.
+   * 되게 한다. 앞의 고지(테스트 결제 안내)는 토스 키 판정을 여기로 넘겼다.
    */
   readonly active: boolean;
 }
@@ -215,15 +202,6 @@ export function NoticePopup({ active }: NoticePopupProps) {
         <p className="px-4 pt-3 text-[12.5px] leading-relaxed text-muted-2 sm:px-5">
           사주팔자 여덟 글자는 회원가입 없이 보실 수 있습니다.
         </p>
-
-        {/* 테스트 키로 도는 빌드에서만 — 그리고 **지금 운영이 그 빌드다.**
-            문구는 `payment-mode` 한 곳에서 온다 — 결제 버튼 아래의 고지와 한 글자도
-            달라지면 안 된다. */}
-        {IS_TEST_PAYMENT && (
-          <p className="px-4 pt-2 text-[12.5px] leading-relaxed text-gold-text-strong sm:px-5">
-            {TEST_PAYMENT_NOTICE}
-          </p>
-        )}
 
         <div className="mt-4 flex items-center justify-end border-t border-hairline px-4 py-3 sm:px-5">
           <button

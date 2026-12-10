@@ -46,7 +46,7 @@ class TalismanRepository:
         return (await self._db.execute(stmt)).scalar_one_or_none()
 
     async def mark_paid(
-        self, row: TalismanOrderRow, payment_key: str, paid_at: datetime
+        self, row: TalismanOrderRow, payment_key: str | None, paid_at: datetime
     ) -> TalismanOrderRow:
         row.status = "paid"
         row.payment_key = payment_key

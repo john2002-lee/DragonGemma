@@ -59,7 +59,7 @@ app/
 ├── api/           라우팅 전용 — 파라미터 수신 + 서비스 호출
 ├── services/      비즈니스 로직 · 결제 · 리포트 작업 · 파기 배치
 ├── repositories/  DB 접근 (SQL은 여기서만 작성)
-├── integrations/  외부 시스템 어댑터 (llm.py · payment/toss · amplitude · saju 엔진 어댑터)
+├── integrations/  외부 시스템 어댑터 (llm.py · amplitude · saju 엔진 어댑터)
 ├── domain/        순수 도메인 로직 (사주 엔진 · 보관 기간 · 부적 카탈로그)
 ├── models/        SQLAlchemy ORM
 ├── schemas/       Pydantic v2 — API 계약 겸 계층 간 데이터 계약
@@ -106,7 +106,7 @@ uv run python -m scripts.migrate_from_sajustock --source-url <옛 DB> --target-u
 
 1. 새 Supabase 프로젝트 → `DATABASE_URL=<새 DB> uv run alembic upgrade head`
 2. `deploy/deploy.ps1` 로 `dragongemma-back` 첫 배포 (`.env` = 새 DB · 옛 백엔드와 같은
-   `SAJU_ACCESS_TOKEN_SECRET`·`TOSS_SECRET_KEY`). 아직 아무도 이 서비스를 부르지 않는다.
+   `SAJU_ACCESS_TOKEN_SECRET`). 아직 아무도 이 서비스를 부르지 않는다.
 3. **옛 서비스의 사주 결제를 닫는다** — `sajustock-back` 의 `TOSS_SECRET_KEY` 바인딩을 빼고
    재배포하면 `saju_payment_enabled` 가 거짓이 되어 주문 생성부터 막힌다. 결제창이 열린 채
    옛 백엔드에서 시작된 결제가 새 백엔드에서 승인되면 "주문 없음" 이 된다.

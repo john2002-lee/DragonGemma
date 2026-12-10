@@ -3,25 +3,6 @@
  * 판단은 전부 여기에 둔다.
  */
 
-export interface ConfirmRequest {
-  payment_key: string;
-  order_id: string;
-  amount: number;
-}
-
-/**
- * 토스가 성공 리다이렉트에 실어 준 값을 승인 요청으로 옮긴다. 하나라도 이상하면
- * `null` — 승인을 보내지 않는다. 금액은 서버가 다시 대조하지만, 숫자가 아닌 값을
- * 보내 409 를 받는 것보다 여기서 멈추는 편이 화면이 정직하다.
- */
-export function parseConfirmParams(params: URLSearchParams): ConfirmRequest | null {
-  const paymentKey = params.get("paymentKey");
-  const orderId = params.get("orderId");
-  const rawAmount = params.get("amount");
-  if (!paymentKey || !orderId || !rawAmount || !/^\d+$/.test(rawAmount)) return null;
-  return { payment_key: paymentKey, order_id: orderId, amount: Number(rawAmount) };
-}
-
 /** 구매 완료 화면. 토큰이 곧 자격 증명이다. */
 export function orderPath(token: string): string {
   return `/talisman/orders/${encodeURIComponent(token)}`;

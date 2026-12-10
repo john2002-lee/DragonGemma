@@ -6,7 +6,6 @@ import { safeNextPath } from "@/lib/auth/next-path";
 import { adminActorOf } from "@/lib/auth/admin";
 import { homePathFor } from "@/lib/auth/roles";
 import { SIGNUP_ENABLED } from "@/lib/auth/signup";
-import { marketCaptionSuffix } from "@/lib/config/marketHours";
 import { masthead } from "@/lib/format";
 import { Notice } from "@/shared/components/feedback";
 import { Masthead } from "@/shared/components/layout/Masthead";
@@ -114,7 +113,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
     ? (ERROR_MESSAGES[error] ?? DEFAULT_ERROR)
     : null;
 
-  const caption = `${masthead(new Date().toISOString())} · ${marketCaptionSuffix()}`;
+  const caption = masthead(new Date().toISOString());
 
   return (
     <main className="mx-auto flex w-full max-w-shell flex-col gap-5 px-4 pb-[30px] pt-[26px] md:px-8">

@@ -50,7 +50,7 @@ import { NumberBalls } from "./NumberBalls";
  *
  * 사주 사이트의 결이 그쪽에 가깝고, 상품을 지칭하지 않으면 그 상품에 대한 주장으로
  * 읽힐 여지도 함께 사라진다. 대가는 검색 유입이다 — 상품명으로 찾는 사람에게는 이
- * 페이지가 잡히지 않고 `/lotto` 경로만 단서로 남는다.
+ * 페이지가 잡히지 않고 `/lucky-numbers` 경로만 단서로 남는다.
  *
  * 근거를 아주 지우지는 않는다. "지난 기록을 자리별로 집계해" 와 "통계 기반 무작위
  * 조합" 이 그 자리이고, 둘 다 숫자를 말하지 않으면서 사실이다.
@@ -90,7 +90,7 @@ export interface LottoSectionProps {
   /** 세트 아래에 붙일 것 — 보통 사주로 가는 링크다. */
   readonly action?: React.ReactNode;
   /**
-   * 제목의 단계. `/lotto` 에서는 이 섹션이 페이지의 주인공이라 `1`, 사주 랜딩
+   * 제목의 단계. `/lucky-numbers` 에서는 이 섹션이 페이지의 주인공이라 `1`, 사주 랜딩
    * 하단에 붙을 때는 입력 화면의 `h1` 아래이므로 `2` 다. 단계를 건너뛴 제목은
    * 스크린리더의 목차를 어긋나게 한다.
    */
@@ -115,7 +115,7 @@ export function LottoSection({ action, level = 2 }: LottoSectionProps) {
 
   return (
     <section
-      aria-labelledby="lotto-heading"
+      aria-labelledby="lucky-numbers-heading"
       className="mx-auto w-full max-w-5xl px-5 pb-14 sm:px-6 lg:pb-20"
     >
       {/* 두 단의 리듬을 입력 화면(`SajuEntry`)과 맞춘다 — 왼쪽은 무엇인지, 오른쪽은
@@ -127,7 +127,7 @@ export function LottoSection({ action, level = 2 }: LottoSectionProps) {
           <p className="font-mono-kr text-[10px] tracking-[0.22em] text-gold-text">LUCKY NUMBERS</p>
 
           <Heading
-            id="lotto-heading"
+            id="lucky-numbers-heading"
             className="mt-3 font-display text-[24px] font-light leading-[1.3] text-ink sm:text-[28px]"
           >
             이번 주 <span className="text-gold-text">행운의 번호</span>

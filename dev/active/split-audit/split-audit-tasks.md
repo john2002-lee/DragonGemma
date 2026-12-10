@@ -1,0 +1,23 @@
+# split-audit — Tasks
+- [x] Baseline tests/lint
+- [x] File-level diff
+- [x] Backend review (agent)
+- [x] Frontend + repo review (agent)
+- [x] back/.env (user approved, saju keys only)
+- [x] FIX: uv.lock re-resolve / google-genai 3 broke LLM (lock rebuilt from monorepo, genai<3)
+- [x] FIX: purge failure not recorded (rollback before record) + retry in 30 min — TDD
+- [x] Restore lost tests: amplitude wiring (saju-based), Settings validator, scheduler
+- [x] Remove stock residue: amplitude full/STOCK agents, unused exceptions, yfinance logger
+- [x] FIX: CI WIF provider for new repo (setup-cicd defaults + workflow) — user must run setup-cicd once
+- [x] Front: remove dead /api/profile, unused env exports, stock caption on auth pages, .env.local.example
+- [x] Copy saju docs (docs/analytics, saju-*.md, pg doc); .gitignore .playwright-mcp
+- [x] Verify: back 258 pass / 37 skip, ruff; front 381 tests, tsc, eslint, next build
+- [x] E2E: chart, teaser, share, visits, order create, Toss test widget up to card auth (human step)
+- [x] Code review of fixes (agent) -> applied MEDIUM (rollback guard) + LOWs; back 259 pass
+- [x] Report
+## Blocked / user action
+- TEST_DATABASE_URL Supabase project gone -> 37 DB tests cannot run
+- PROD DOWN: GCP billing disabled (Cloud Run sajustock-back 500/503 since ~11-30; last 200 on 11-25)
+- Run back/deploy/setup-cicd.ps1 once for DragonGemma repo WIF
+- Stale copy SajuStock/A_DragonGemma + its workflow could deploy old code -> delete with user OK
+- front/.env.local still STOCK_API_BASE_URL=:8000 (local only)

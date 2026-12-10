@@ -32,7 +32,7 @@ CROPS: tuple[tuple[str, int, int, tuple[int, int, int]], ...] = (
 )
 
 #: 오른쪽 아래에 작게 넣는 출처. 사용자가 정한 문구와 자리다.
-CREDIT = "aiot21.com"
+CREDIT = "dragongemma.com"
 #: 장식 테두리의 오른쪽 끝(x)과 아래쪽 선(y). 세 카드가 같은 틀이라 값이 같다.
 #: 글자는 **테두리 바깥 여백**(선 아래 ~20px)에 오른쪽 맞춤으로 둔다 — 안쪽에 두면
 #: 모서리 장식과 겹친다.
