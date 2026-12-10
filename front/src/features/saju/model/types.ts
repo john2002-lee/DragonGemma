@@ -267,7 +267,7 @@ export interface SajuReport {
  * 값을 봐야 하고, 복사본이 생기면 그 셋이 어긋나는 순간이 온다.
  */
 export interface PaymentConfig {
-  /** 토스 키가 설정돼 있는가. 거짓이면 화면은 결제 UI 를 그리지 않는다. */
+  /** 주문을 받을 수 있는가(서버의 토큰 비밀키). 거짓이면 화면은 결제 UI 를 그리지 않는다. */
   enabled: boolean;
   price: number;
   /** 결제한 주문의 보관 기간(일). 개인정보 문구가 같은 숫자를 말한다. */

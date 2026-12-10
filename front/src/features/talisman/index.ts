@@ -4,6 +4,5 @@
  * (`shared/legal/talisman`)뿐이다.
  */
 export { TalismanSection } from "./components/TalismanSection";
-export { TalismanPaySuccess } from "./components/TalismanPaySuccess";
 export { TalismanOrderView, type TalismanOrder } from "./components/TalismanOrderView";
 export { TALISMAN_ITEMS, findTalisman, type TalismanItem } from "./model/catalog";

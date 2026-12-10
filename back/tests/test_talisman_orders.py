@@ -16,8 +16,6 @@ import pytest
 
 from app.core.config import settings
 from app.domain.talisman.catalog import TALISMANS, find_talisman
-from app.integrations.payment.toss import PaymentResult
-from app.services import talisman_order_service
 from app.services.talisman_order_service import (
     DownloadExpiredError,
     TalismanAlreadyDownloadedError,
@@ -114,38 +112,10 @@ class FakeRepo:
         return self.assets.get(talisman_id)
 
 
-class FakeProvider:
-    def __init__(self, result: PaymentResult):
-        self.result = result
-        self.calls: list[dict] = []
-
-    async def confirm(self, **kwargs):
-        self.calls.append(kwargs)
-        return self.result
-
-
-def toss_result(**overrides) -> PaymentResult:
-    base = {
-        "order_id": "order-1",
-        "paid": True,
-        "amount": 3000,
-        "currency": "KRW",
-        "payment_key": "pk-1",
-        "status": "DONE",
-        "already_processed": False,
-        "ambiguous": False,
-    }
-    return PaymentResult(**{**base, **overrides})
-
-
 @pytest.fixture(autouse=True)
 def selling(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(settings, "toss_secret_key", "test_sk_x", raising=False)
+    """주문을 받을 수 있는 상태 — 토큰 비밀키만 있으면 된다(결제는 스텁)."""
     monkeypatch.setattr(settings, "saju_access_token_secret", "s3cret", raising=False)
-
-
-def use_provider(monkeypatch, provider: FakeProvider) -> None:
-    monkeypatch.setattr(talisman_order_service, "_provider", lambda: provider)
 
 
 # ---------------------------------------------------------------------------
@@ -186,7 +156,7 @@ class TestFrontAgrees:
         promise = TalismanPaymentNeedsAttentionError.message.split(". ", 1)[1]
         assert f'"{promise}"' in refund
 
-    def test_names_match_the_toss_order_names(self):
+    def test_names_match_the_order_names(self):
         legal = (_FRONT / "shared" / "legal" / "talisman.ts").read_text(encoding="utf-8")
         for t in TALISMANS:
             pattern = rf'id:\s*"{re.escape(t.id)}",\s*name:\s*"{re.escape(t.name)}",'
@@ -217,123 +187,55 @@ class TestCreateOrder:
             await create_order("silver", repo)
         assert repo.created == []
 
-    async def test_closed_when_payment_is_not_configured(self, monkeypatch):
-        monkeypatch.setattr(settings, "toss_secret_key", None, raising=False)
+    async def test_closed_when_orders_are_not_configured(self, monkeypatch):
+        monkeypatch.setattr(settings, "saju_access_token_secret", None, raising=False)
         with pytest.raises(TalismanPaymentDisabledError):
             await create_order("jinheung", FakeRepo())
 
 
 class TestConfirmPayment:
-    async def test_amount_mismatch_never_reaches_toss(self, monkeypatch):
+    """승인 **스텁**. PG 연동이 없는 동안 확인 버튼 = 결제 완료로 본다."""
+
+    async def test_pending_order_becomes_paid_with_paid_at(self):
+        """`paid_at` 이 다운로드 기한(7일)의 기준이다 — 비면 기한이 어긋난다."""
         repo = FakeRepo(FakeOrder())
-        provider = FakeProvider(toss_result())
-        use_provider(monkeypatch, provider)
 
-        with pytest.raises(TalismanPaymentNotConfirmedError):
-            await confirm_payment(order_id="order-1", payment_key="pk", amount=100, repo=repo)
+        confirmed = await confirm_payment(order_id="order-1", repo=repo)
 
-        assert provider.calls == []
-        assert repo.marked_paid == 0
-
-    async def test_confirms_with_server_amount_and_order_idempotency_key(self, monkeypatch):
-        repo = FakeRepo(FakeOrder())
-        provider = FakeProvider(toss_result())
-        use_provider(monkeypatch, provider)
-
-        confirmed = await confirm_payment(
-            order_id="order-1", payment_key="pk-1", amount=3000, repo=repo
-        )
-
-        assert provider.calls == [
-            {
-                "payment_key": "pk-1",
-                "order_id": "order-1",
-                "amount": 3000,
-                "idempotency_key": "idem-1",
-            }
-        ]
         assert repo.marked_paid == 1
         assert repo.order.status == "paid"
+        assert repo.order.payment_key is None
         assert repo.order.paid_at is not None
         assert confirmed.access_token
 
-    async def test_already_paid_is_not_charged_again(self, monkeypatch):
-        repo = FakeRepo(FakeOrder(status="paid", payment_key="pk-1", paid_at=PAID_AT))
-        provider = FakeProvider(toss_result())
-        use_provider(monkeypatch, provider)
+    async def test_already_paid_is_not_marked_again(self):
+        repo = FakeRepo(FakeOrder(status="paid", paid_at=PAID_AT))
 
-        first = await confirm_payment(
-            order_id="order-1", payment_key="pk-1", amount=3000, repo=repo
-        )
-        second = await confirm_payment(
-            order_id="order-1", payment_key="pk-1", amount=3000, repo=repo
-        )
+        first = await confirm_payment(order_id="order-1", repo=repo)
+        second = await confirm_payment(order_id="order-1", repo=repo)
 
-        assert provider.calls == []
+        assert repo.marked_paid == 0
+        assert repo.order.paid_at == PAID_AT
         assert first.access_token == second.access_token
 
-    @pytest.mark.parametrize(
-        "result",
-        [
-            toss_result(paid=False, ambiguous=True, status="UNKNOWN"),
-            toss_result(paid=False, already_processed=True, status="ALREADY_PROCESSED_PAYMENT"),
-        ],
-    )
-    async def test_unknown_outcome_goes_to_a_human(self, monkeypatch, result):
-        repo = FakeRepo(FakeOrder())
-        use_provider(monkeypatch, FakeProvider(result))
+    async def test_needs_attention_order_is_refused(self):
+        repo = FakeRepo(FakeOrder(status="needs_attention"))
 
         with pytest.raises(TalismanPaymentNeedsAttentionError):
-            await confirm_payment(order_id="order-1", payment_key="pk-1", amount=3000, repo=repo)
-
-        assert repo.order.status == "needs_attention"
+            await confirm_payment(order_id="order-1", repo=repo)
         assert repo.marked_paid == 0
 
-    async def test_a_concurrent_success_is_not_overwritten_by_an_unknown_result(self, monkeypatch):
-        """두 승인이 겹쳐 A 가 먼저 `paid` 로 만들었다면, B 의 미상 결과가 그것을 덮지 않는다.
-
-        덮으면 돈을 낸 사람이 원본 대신 "담당자가 확인 중" 을 본다.
-        """
-        repo = FakeRepo(FakeOrder())
-
-        class RacingProvider(FakeProvider):
-            async def confirm(self, **kwargs):
-                # 이 요청이 토스를 기다리는 동안 다른 요청이 승인을 끝냈다.
-                repo.order.status, repo.order.paid_at = "paid", PAID_AT
-                return await super().confirm(**kwargs)
-
-        use_provider(monkeypatch, RacingProvider(toss_result(paid=False, ambiguous=True)))
-
-        confirmed = await confirm_payment(
-            order_id="order-1", payment_key="pk-1", amount=3000, repo=repo
-        )
-
-        assert confirmed.access_token
-        assert repo.order.status == "paid"
-        assert repo.attention == []
-
-    async def test_rejected_payment_stays_pending(self, monkeypatch):
-        repo = FakeRepo(FakeOrder())
-        use_provider(monkeypatch, FakeProvider(toss_result(paid=False, status="REJECT_CARD")))
-
-        with pytest.raises(TalismanPaymentNotConfirmedError):
-            await confirm_payment(order_id="order-1", payment_key="pk-1", amount=3000, repo=repo)
-
-        assert repo.order.status == "pending"
-
-    async def test_needs_attention_order_is_not_retried(self, monkeypatch):
-        repo = FakeRepo(FakeOrder(status="needs_attention"))
-        provider = FakeProvider(toss_result())
-        use_provider(monkeypatch, provider)
-
-        with pytest.raises(TalismanPaymentNeedsAttentionError):
-            await confirm_payment(order_id="order-1", payment_key="pk-1", amount=3000, repo=repo)
-        assert provider.calls == []
-
-    async def test_unknown_order(self, monkeypatch):
-        use_provider(monkeypatch, FakeProvider(toss_result()))
+    async def test_unknown_order(self):
         with pytest.raises(TalismanOrderNotFoundError):
-            await confirm_payment(order_id="nope", payment_key="pk", amount=3000, repo=FakeRepo())
+            await confirm_payment(order_id="nope", repo=FakeRepo())
+
+    async def test_refused_when_orders_are_disabled(self, monkeypatch):
+        monkeypatch.setattr(settings, "saju_access_token_secret", None, raising=False)
+        repo = FakeRepo(FakeOrder())
+
+        with pytest.raises(TalismanPaymentDisabledError):
+            await confirm_payment(order_id="order-1", repo=repo)
+        assert repo.marked_paid == 0
 
 
 class TestDownload:

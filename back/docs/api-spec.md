@@ -34,13 +34,13 @@
 | POST | `/saju/report/jobs` · GET `/saju/report/jobs/{job_id}` | 리포트 작업 시작 · 진행 상황 |
 | GET | `/saju/payment/config` | 결제 설정 (가격·보관 기간·결제 가능 여부). 하루 한 번 파기 배치를 얹어 돌린다 |
 | POST | `/saju/orders` | 유료 리포트 주문 생성 |
-| POST | `/saju/payments/confirm` | 토스 결제 승인 → 접근 토큰 발급, 리포트는 뒤에서 생성 |
+| POST | `/saju/payments/confirm` | 결제 승인 **스텁**(`{order_id}`, PG 연동 없음) → 접근 토큰 발급, 리포트는 뒤에서 생성 |
 | GET | `/saju/reports/{token}` | 구매한 리포트 열기 |
 | GET | `/saju/reports/{token}/follow-ups` | 구매한 리포트의 추가 질문 상태 |
 | POST | `/saju/shares` · `/saju/shares/from-report` | 결과 공유 링크 발급 (무료 결과 · 구매한 리포트) |
 | GET | `/saju/shares/{share_id}` · `/saju/shares/report/{share_id}` | 공유 링크로 보기 (7일) |
 | POST | `/talismans/orders` | 부적 주문 생성 |
-| POST | `/talismans/payments/confirm` | 부적 결제 승인 |
+| POST | `/talismans/payments/confirm` | 부적 결제 승인 **스텁**(`{order_id}`, PG 연동 없음) |
 | GET | `/talismans/orders/{token}` | 구매한 부적 정보 |
 | GET | `/talismans/orders/{token}/download` | 원본 다운로드 (결제 후 기간 내 **1회**) |
 | POST | `/visits/touch` | 접속 기록 (하루 1회 · 멱등 · 204) |

@@ -27,7 +27,7 @@ router = APIRouter(prefix="/talismans", tags=["talisman"])
 async def create_talisman_order(
     payload: TalismanOrderRequest, repo: TalismanRepo
 ) -> TalismanOrderCreated:
-    """결제창을 열기 전에 주문을 만든다. 금액과 주문명은 서버가 정해 돌려준다."""
+    """승인 전에 주문을 만든다. 금액과 주문명은 서버가 정해 돌려준다."""
     return await talisman_order_service.create_order(payload.talisman_id, repo)
 
 
@@ -35,13 +35,11 @@ async def create_talisman_order(
 async def confirm_talisman_payment(
     payload: TalismanConfirmRequest, repo: TalismanRepo
 ) -> TalismanPaymentConfirmed:
-    """토스 승인 → 접근 토큰. 같은 요청이 두 번 와도 두 번 긁지 않는다."""
-    return await talisman_order_service.confirm_payment(
-        order_id=payload.order_id,
-        payment_key=payload.payment_key,
-        amount=payload.amount,
-        repo=repo,
-    )
+    """승인(**스텁**) → 접근 토큰. PG 연동이 없는 동안은 결제 없이 `paid` 로 만든다.
+
+    같은 요청이 두 번 와도 다시 처리하지 않는다.
+    """
+    return await talisman_order_service.confirm_payment(order_id=payload.order_id, repo=repo)
 
 
 @router.get("/orders/{token}", response_model=TalismanOrderOut, summary="구매한 부적 정보")

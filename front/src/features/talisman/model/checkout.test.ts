@@ -6,25 +6,7 @@ import {
   filenameFromDisposition,
   formatKstDateTime,
   orderPath,
-  parseConfirmParams,
 } from "./checkout.ts";
-
-const params = (q: string) => new URLSearchParams(q);
-
-test("토스 성공 리다이렉트 값을 승인 요청으로 옮긴다", () => {
-  assert.deepEqual(parseConfirmParams(params("paymentKey=pk&orderId=o1&amount=3000")), {
-    payment_key: "pk",
-    order_id: "o1",
-    amount: 3000,
-  });
-});
-
-test("값이 빠졌거나 금액이 숫자가 아니면 승인하지 않는다", () => {
-  assert.equal(parseConfirmParams(params("orderId=o1&amount=3000")), null);
-  assert.equal(parseConfirmParams(params("paymentKey=pk&orderId=o1")), null);
-  assert.equal(parseConfirmParams(params("paymentKey=pk&orderId=o1&amount=3천")), null);
-  assert.equal(parseConfirmParams(params("paymentKey=pk&orderId=o1&amount=-1")), null);
-});
 
 test("토큰은 경로에 인코딩되어 들어간다", () => {
   assert.equal(orderPath("a/b"), "/talisman/orders/a%2Fb");

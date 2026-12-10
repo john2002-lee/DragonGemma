@@ -54,7 +54,7 @@ export default function robots(): MetadataRoute.Robots {
       allow: ["/", "/saju/intro", "/terms", "/privacy"],
       // `/saju/reports/` — **주소 자체가 자격 증명이다.** 크롤러에게 가져가지
       // 말라고 요청하고, 링크를 이미 가진 크롤러는 그 페이지의 `noindex` 가 막는다.
-      // `/saju/pay/` 와 `/saju/teaser`·`/saju/report` 는 저장된 결과가 없으면
+      // `/saju/teaser`·`/saju/report` 는 저장된 결과가 없으면
       // 빈 화면이라 색인할 것이 없다.
       disallow: [
         "/stock",
@@ -68,7 +68,6 @@ export default function robots(): MetadataRoute.Robots {
         "/signup",
         "/verify",
         "/saju/reports/",
-        "/saju/pay/",
         "/saju/teaser",
         "/saju/report",
         // `/saju/s/` — 공유된 **남의** 여덟 글자다. `shareId` 는 128비트 난수라

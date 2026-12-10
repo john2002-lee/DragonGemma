@@ -3,16 +3,20 @@
 라우터는 파라미터만 받고, 도메인은 순수 계산만 한다. "무엇을 어떤 순서로 부를지" 가
 여기다.
 
+## 지금은 결제가 스텁이다
+
+PG(토스페이먼츠) 연동은 2026-12 에 걷어냈다. 화면의 확인 버튼이 곧 결제 완료이고,
+`confirm_payment` 는 주문을 바로 `paid` 로 만든다. 주문·토큰·전달 흐름은 그대로라
+PG 를 다시 붙일 때는 `confirm_payment` 의 `TODO(payment)` 자리에 승인을 끼우면 된다.
+
 ## 이 파일이 지키는 것
 
-**돈을 받았으면 반드시 무언가를 준다.** 그 약속이 깨지는 자리가 셋이라 각각 다르게 막는다.
+**`paid` 가 된 주문에는 반드시 무언가를 준다.**
 
-1. **승인 결과가 미상일 때** — 실패로 단정하지 않는다. 주문을 `needs_attention` 으로
-   두고 사람이 대조한다(`integrations/payment/toss` 주석).
-2. **리포트 생성이 실패할 때** — 결제는 이미 됐다. 에러를 내지 않고 규칙 기반 간이
-   리포트라도 저장해 돌려준다. 빈손으로 보내지 않는다.
-3. **같은 승인이 두 번 올 때** — 이미 `paid` 면 다시 승인하지 않고 있는 것을 돌려준다.
-   토스 재시도·새로고침·뒤로가기가 전부 이 경로로 온다.
+1. **리포트 생성이 실패할 때** — 에러를 내지 않고 규칙 기반 간이 리포트라도 저장해
+   돌려준다. 빈손으로 보내지 않는다.
+2. **같은 승인이 두 번 올 때** — 이미 `paid` 면 다시 처리하지 않고 있는 것을 돌려준다.
+   새로고침·두 번 누르기가 전부 이 경로로 온다.
 """
 
 import logging
@@ -22,7 +26,6 @@ from app.core.config import settings
 from app.core.exceptions import AppError
 from app.domain.saju.followup import MAX_FOLLOW_UPS
 from app.domain.saju_retention import RetentionCutoffs, retention_cutoffs
-from app.integrations.payment.toss import TossPaymentsProvider
 from app.integrations.saju.mapper import to_chart_out, to_luck_out, to_teaser_out
 from app.models.saju_order import SajuOrderRow
 from app.repositories.saju_order import (
@@ -122,9 +125,9 @@ class PaymentNeedsAttentionError(AppError):
 
     ## 이 문장은 약관 제6조와 글자까지 같아야 한다
 
-    `TossPaymentsProvider` 에는 취소·환불 메서드가 아예 없다. 그래서 이 상태에서
-    실제로 일어나는 일은 **사람이 토스 대시보드에서 처리하는 것**이고, 화면은 그
-    사실을 그대로 말해야 한다.
+    이 상태에서 실제로 일어나는 일은 **사람이 PG 대시보드에서 처리하는 것**이고,
+    화면은 그 사실을 그대로 말해야 한다. (PG 연동이 없는 지금은 이 상태가 새로 생기지
+    않는다 — 예전 주문 행과 PG 를 다시 붙일 때를 위해 남긴다.)
 
     문구가 약관과 어긋나는 것이 가장 나쁘다 — 약관이 "환불 불가" 라고 적으면서
     화면은 환불을 약속하면 고객은 어느 쪽을 믿어야 하는지 알 수 없고, 분쟁에서는
@@ -142,12 +145,6 @@ class PaymentNeedsAttentionError(AppError):
         "결제 처리 중 문제가 발생해 담당자가 직접 확인하고 있습니다. "
         "영업일 기준 1일 이내로 결제하신 금액을 전액 환불해 드립니다."
     )
-
-
-def _provider() -> TossPaymentsProvider:
-    if not settings.saju_payment_enabled:
-        raise PaymentDisabledError()
-    return TossPaymentsProvider(settings.toss_secret_key or "")
 
 
 def _token_for(order_id: str) -> str:
@@ -185,12 +182,13 @@ async def create_order(birth: BirthInput, repo: SajuOrderRepository) -> SajuOrde
 async def confirm_payment(
     *,
     order_id: str,
-    payment_key: str,
-    amount: int,
     repo: SajuOrderRepository,
     ask_llm,  # noqa: ANN001 - `(system, user) -> str` 코루틴
 ) -> SajuPaymentConfirmed:
-    """토스 승인 → 접근 토큰 반환. **리포트를 기다리지 않는다.**
+    """승인(**스텁**) → 접근 토큰 반환. **리포트를 기다리지 않는다.**
+
+    PG 연동이 없는 동안은 대기 주문을 그대로 `paid` 로 만든다 — 화면이 "결제 기능은
+    아직 미구현 중입니다" 를 띄우고 확인을 받은 뒤에 부른다.
 
     ## 왜 리포트를 이 요청에서 떼어냈나
 
@@ -201,6 +199,9 @@ async def confirm_payment(
     이제 승인이 확정되는 즉시 토큰이 손에 들어온다. 토큰이 있으면 리포트를 잃는
     경로가 없다 — 생성이 늦어도, 끊겨도, 나중에 다시 와도 같은 주소에서 열린다.
     """
+    if not settings.saju_payment_enabled:
+        raise PaymentDisabledError()
+
     order = await repo.get(order_id)
     if order is None:
         raise OrderNotFoundError()
@@ -208,36 +209,16 @@ async def confirm_payment(
     if order.status == "needs_attention":
         raise PaymentNeedsAttentionError()
 
-    # 이미 승인된 주문이면 다시 승인하지 않는다. 새로고침·뒤로가기·토스 재시도가
-    # 모두 여기로 온다 — 두 번 긁지 않는 것이 이 분기의 전부다.
+    # 이미 `paid` 면 다시 처리하지 않는다. 새로고침·두 번 누르기가 모두 여기로 온다.
     if order.status == "paid":
         return await _start_delivery(order, repo, ask_llm)
 
-    # **금액을 서버가 정한 값과 대조한다.** 클라이언트가 보낸 금액을 그대로 승인하면
-    # 100원짜리 요청으로 리포트를 살 수 있다.
-    if amount != order.amount:
-        logger.warning("사주 결제 금액 불일치 — 주문 %s", order_id)
-        raise ReportNotReadyError("결제 금액이 주문과 다릅니다.")
-
-    result = await _provider().confirm(
-        payment_key=payment_key,
-        order_id=order_id,
-        amount=order.amount,
-        idempotency_key=order.idempotency_key,
-    )
-
-    if result.ambiguous or result.already_processed:
-        # 실패가 아니다 — **모르는 것**이다. 사람이 대조한다.
-        reason = "승인 응답 미상" if result.ambiguous else "이미 처리된 결제"
-        await repo.mark_needs_attention(order, reason)
-        logger.warning("사주 결제 상태 미상 — 주문 %s (%s)", order_id, reason)
-        raise PaymentNeedsAttentionError()
-
-    if not result.paid:
-        logger.info("사주 결제 거절 — 주문 %s (status=%s)", order_id, result.status)
-        raise ReportNotReadyError("결제가 완료되지 않았습니다.")
-
-    order = await repo.mark_paid(order, result.payment_key)
+    # TODO(payment): PG 를 붙이면 여기서 승인한다 — 요청 금액을 `order.amount` 와
+    # 대조하고, `order.idempotency_key` 로 PG 승인을 부르고, 결과가 미상이면
+    # `repo.mark_needs_attention` 으로 사람에게 넘기고, 거절이면 `pending` 으로 둔다.
+    # 승인된 결제 키를 아래 `mark_paid` 에 넘긴다. 토스 구현은 커밋 `c9630a9` 의
+    # `app/integrations/payment/toss.py` 와 이 함수의 이전 판에 있다.
+    order = await repo.mark_paid(order, None)
     return await _start_delivery(order, repo, ask_llm)
 
 
@@ -482,7 +463,7 @@ async def answer_reserved_follow_up(
 def _order_cutoffs() -> RetentionCutoffs:
     """지금 시각 기준의 파기 경계. 파기 배치와 **같은 함수**로 계산한다.
 
-    `saju_purge_service.purge_expired_orders` 가 부르는 것과 인자까지 같다 —
+    `saju_purge_service.purge_expired` 가 부르는 것과 인자까지 같다 —
     공유 링크가 열리는 기간과 데이터가 남는 기간이 한 규칙에서 나와야 한다.
     """
     return retention_cutoffs(

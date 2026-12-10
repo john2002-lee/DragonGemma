@@ -346,11 +346,13 @@ class SajuOrderCreated(BaseModel):
 
 
 class SajuConfirmRequest(BaseModel):
-    """`POST /saju/payments/confirm` 요청. 토스가 리다이렉트로 돌려준 값 그대로다."""
+    """`POST /saju/payments/confirm` 요청.
 
-    payment_key: str = Field(min_length=1, max_length=200)
+    PG 연동이 없는 동안은 주문번호만 받는다(승인 스텁).
+    TODO(payment): PG 를 붙이면 그 승인에 필요한 값(결제 키·금액)을 여기 더한다.
+    """
+
     order_id: str = Field(min_length=1, max_length=40)
-    amount: int = Field(ge=0)
 
 
 class SajuFollowUpTurn(BaseModel):

@@ -6,7 +6,7 @@ import { legacyRedirect } from "./legacy-paths.ts";
  * 여기서 지키는 것은 **접두 일치로 번지지 않는가** 다.
  *
  * `/saju` 는 이제 루트로 옮겨 갔지만 그 **아래** 화면들(`/saju/teaser` ·
- * `/saju/report` · `/saju/reports/{token}` · `/saju/pay/*`)은 그대로 살아 있다.
+ * `/saju/report` · `/saju/reports/{token}`)은 그대로 살아 있다.
  * 판정을 `startsWith("/saju")` 로 적는 순간 결제하고 받은 리포트 주소까지 루트로
  * 튕기고, **그 사람은 산 것을 잃는다.** 화면에는 오류가 없고 그냥 입력 화면이
  * 뜨기 때문에 알아차릴 방법도 없다.
@@ -32,8 +32,6 @@ describe("legacyRedirect — 건드리지 않는 것", () => {
     "/saju/teaser",
     "/saju/report",
     "/saju/intro",
-    "/saju/pay/success",
-    "/saju/pay/fail",
     // 공유 링크. 친구가 받은 주소가 홈으로 튕기면 **남이 보낸 사주를 볼 방법이
     // 없어진다** — 그리고 보낸 사람은 그 사실을 알지 못한다.
     "/saju/s/x7Kq2mP9abcDEF-_",

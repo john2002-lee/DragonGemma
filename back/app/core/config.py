@@ -72,7 +72,7 @@ class Settings(BaseSettings):
     #: 거부한다** — 그 조합이 위 ①을 만드는 정확한 조건이다 (`core/database.create_all`).
     db_create_all_on_startup: bool = False
 
-    # --- 외부 HTTP ---
+    # --- 외부 HTTP --- (현재 쓰는 곳 없음. PG 를 다시 붙이면 그 승인 호출이 쓴다)
     http_timeout_seconds: float = Field(default=20.0, gt=0)
 
     # --- 관리자 ---
@@ -89,11 +89,8 @@ class Settings(BaseSettings):
     #: 어긋나는 순간이 생긴다. 바꿀 때는 이 한 줄을 고친다.
     saju_report_price: int = 1000
 
-    #: 토스 시크릿 키. **비어 있으면 결제 경로 전체가 닫힌다** — 주문 생성부터
-    #: 거절한다. "없으면 열어 둔다" 로 하면 안 되는 자리다:
-    #: 키 없이 열어 두면 승인할 수 없는 주문만 쌓이고, 고객은 결제창까지 갔다가
-    #: 실패한다. 없으면 아예 팔지 않는 편이 정직하다.
-    toss_secret_key: str | None = None
+    # TODO(payment): PG 를 다시 붙이면 그 시크릿 키를 여기 두고 `saju_payment_enabled`
+    # 의 조건에 더한다. 토스 연동(2026-12 에 제거)은 커밋 `c9630a9` 의 `toss_secret_key` 를 본다.
 
     #: 리포트 접근 토큰(HMAC)의 비밀키. 이것이 바뀌면 **이미 발급된 모든 링크가
     #: 열리지 않는다** — 토큰이 주문 id 에서 파생되기 때문이다. 배포 간에 고정해야 한다.
@@ -151,15 +148,16 @@ class Settings(BaseSettings):
 
     @property
     def saju_payment_enabled(self) -> bool:
-        """결제를 팔 수 있는 상태인가.
+        """주문(유료 상품)을 받을 수 있는 상태인가.
 
-        시크릿 키와 토큰 비밀키가 **둘 다** 있어야 한다. 토큰 비밀키가 없으면
-        결제는 되는데 리포트를 열 수 없는 상태가 되므로, 하나만 있는 것은
-        없는 것보다 나쁘다.
+        **지금은 PG 연동이 없다** — 결제는 스텁이라 확인 버튼이 곧 결제 완료다
+        (`saju_order_service.confirm_payment`). 그래서 조건은 토큰 비밀키 하나다:
+        이것이 없으면 산 것을 열 토큰을 낼 수 없다.
+
+        이름에 `payment` 가 남은 것은 여러 엔드포인트·테스트가 이 이름으로 부르고,
+        PG 를 다시 붙이면 그 키가 이 조건에 다시 들어오기 때문이다.
         """
-        return bool((self.toss_secret_key or "").strip()) and bool(
-            (self.saju_access_token_secret or "").strip()
-        )
+        return bool((self.saju_access_token_secret or "").strip())
 
     # --- LLM (Google Gemini) ---
     # 미설정 시 SDK가 GOOGLE_API_KEY / GEMINI_API_KEY 환경 변수를 읽는다.
