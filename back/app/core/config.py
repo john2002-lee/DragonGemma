@@ -164,14 +164,14 @@ class Settings(BaseSettings):
     gemini_api_key: str | None = None
     # 구조화 출력(responseSchema)과 thinking 을 함께 받는 계열이어야 한다.
     # `gemini-flash-latest` 같은 별칭은 thinkingConfig 에서 400 이 날 수 있어 피한다.
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-3.5-flash-lite"
     # 생각 토큰도 이 상한을 함께 먹는다 — 너무 낮으면 본문이 빈 채로 MAX_TOKENS 로 끝난다.
     llm_max_tokens: int = Field(default=16000, ge=1024)
     llm_effort: EffortLevel = "medium"
     # **호출 하나**의 상한이다. 사주 리포트는 정책 위반이면 한 번 다시 시키므로
     # (`saju_service._MAX_REGENERATIONS`) 리포트 한 건은 이 값의 최대 두 배까지 걸린다 —
     # 리포트는 배경 작업이라 요청을 붙잡지 않는다 (`deploy/env.yaml` 의 GEMINI_MODEL
-    # 주석: 2.5-flash 22초 실측).
+    # 주석).
     llm_timeout_seconds: float = Field(default=45.0, gt=0)
     # **0 이다.** SDK 의 `attempts` 는 최초 요청을 포함한 총 시도 횟수이고
     # (google-genai `HttpRetryOptions`), 타임아웃은 시도마다 따로 걸린다.
