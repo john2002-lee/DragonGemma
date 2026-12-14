@@ -16,6 +16,9 @@ import pytest
 
 from app.core.config import settings
 from app.domain.talisman.catalog import TALISMANS, find_talisman
+from app.integrations.payment.portone import NOT_FOUND, UNKNOWN, PaymentLookup
+from app.services import payment_verification
+from app.services.payment_verification import PaymentVerificationUnavailableError
 from app.services.talisman_order_service import (
     DownloadExpiredError,
     TalismanAlreadyDownloadedError,
@@ -114,8 +117,35 @@ class FakeRepo:
 
 @pytest.fixture(autouse=True)
 def selling(monkeypatch: pytest.MonkeyPatch) -> None:
-    """주문을 받을 수 있는 상태 — 토큰 비밀키만 있으면 된다(결제는 스텁)."""
+    """주문을 받을 수 있는 상태(스텁 결제). 포트원 경로는 `portone` 픽스처가 바꾼다."""
     monkeypatch.setattr(settings, "saju_access_token_secret", "s3cret", raising=False)
+    monkeypatch.setattr(settings, "payment_provider", "stub")
+
+
+CHANNEL = "channel-live-1"
+
+
+class FakeGateway:
+    def __init__(self, result: PaymentLookup):
+        self.result = result
+        self.asked: list[str] = []
+
+    async def lookup(self, payment_id: str) -> PaymentLookup:
+        self.asked.append(payment_id)
+        return self.result
+
+
+@pytest.fixture
+def portone(monkeypatch: pytest.MonkeyPatch) -> FakeGateway:
+    monkeypatch.setattr(settings, "payment_provider", "portone")
+    monkeypatch.setattr(settings, "portone_store_id", "store-1")
+    monkeypatch.setattr(settings, "portone_channel_key", CHANNEL)
+    monkeypatch.setattr(settings, "portone_api_secret", "api-secret")
+    gateway = FakeGateway(
+        PaymentLookup(status="PAID", amount=3000, currency="KRW", channel_key=CHANNEL)
+    )
+    monkeypatch.setattr(payment_verification, "gateway", lambda: gateway)
+    return gateway
 
 
 # ---------------------------------------------------------------------------
@@ -236,6 +266,78 @@ class TestConfirmPayment:
         with pytest.raises(TalismanPaymentDisabledError):
             await confirm_payment(order_id="order-1", repo=repo)
         assert repo.marked_paid == 0
+
+
+class TestConfirmPaymentPortOne:
+    """포트원 모드 — 포트원에 직접 물어 이 주문의 값으로 결제됐을 때만 판다."""
+
+    async def test_verified_payment_marks_paid_with_the_payment_id(self, portone):
+        repo = FakeRepo(FakeOrder())
+
+        confirmed = await confirm_payment(order_id="order-1", repo=repo)
+
+        assert portone.asked == ["order-1"]
+        assert repo.order.status == "paid"
+        assert repo.order.payment_key == "order-1"
+        assert repo.order.paid_at is not None
+        assert confirmed.access_token
+
+    @pytest.mark.parametrize("status", [NOT_FOUND, "READY", "FAILED", "CANCELLED"])
+    async def test_unpaid_order_stays_pending(self, portone, status):
+        portone.result = PaymentLookup(status=status)
+        repo = FakeRepo(FakeOrder())
+
+        with pytest.raises(TalismanPaymentNotConfirmedError):
+            await confirm_payment(order_id="order-1", repo=repo)
+
+        assert repo.marked_paid == 0
+        assert repo.order.status == "pending"
+
+    async def test_lookup_failure_is_retryable_and_touches_nothing(self, portone):
+        portone.result = PaymentLookup(status=UNKNOWN)
+        repo = FakeRepo(FakeOrder())
+
+        with pytest.raises(PaymentVerificationUnavailableError):
+            await confirm_payment(order_id="order-1", repo=repo)
+
+        assert repo.marked_paid == 0
+        assert repo.attention == []
+        assert repo.order.status == "pending"
+
+    async def test_paid_with_the_wrong_channel_goes_to_a_human(self, portone):
+        """공개된 테스트 채널키로 결제하고 실 상품을 받으려는 경로."""
+        portone.result = PaymentLookup(
+            status="PAID", amount=3000, currency="KRW", channel_key="channel-test-1"
+        )
+        repo = FakeRepo(FakeOrder())
+
+        with pytest.raises(TalismanPaymentNeedsAttentionError):
+            await confirm_payment(order_id="order-1", repo=repo)
+
+        assert repo.marked_paid == 0
+        assert len(repo.attention) == 1
+
+
+class TestCheckoutInOrder:
+    """주문 생성 응답이 결제 방식을 알려 준다 — 화면이 결제창을 열지 팝업을 띄울지."""
+
+    async def test_portone_mode_returns_store_and_channel(self, portone):
+        created = await create_order("jinheung", FakeRepo())
+
+        assert created.checkout is not None
+        assert created.checkout.store_id == "store-1"
+        assert created.checkout.channel_key == CHANNEL
+
+    async def test_stub_mode_has_no_checkout(self):
+        created = await create_order("jinheung", FakeRepo())
+
+        assert created.checkout is None
+
+    async def test_order_id_is_a_valid_kpn_payment_id(self):
+        """주문 id 가 곧 결제 id 다. KPN 은 영문 대소문자·숫자만 받는다."""
+        created = await create_order("jinheung", FakeRepo())
+
+        assert re.fullmatch(r"[A-Za-z0-9]+", created.order_id)
 
 
 class TestDownload:

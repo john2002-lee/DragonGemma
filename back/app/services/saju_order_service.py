@@ -3,11 +3,12 @@
 라우터는 파라미터만 받고, 도메인은 순수 계산만 한다. "무엇을 어떤 순서로 부를지" 가
 여기다.
 
-## 지금은 결제가 스텁이다
+## 결제는 두 방식이다 (`settings.payment_provider`)
 
-PG(토스페이먼츠) 연동은 2026-12 에 걷어냈다. 화면의 확인 버튼이 곧 결제 완료이고,
-`confirm_payment` 는 주문을 바로 `paid` 로 만든다. 주문·토큰·전달 흐름은 그대로라
-PG 를 다시 붙일 때는 `confirm_payment` 의 `TODO(payment)` 자리에 승인을 끼우면 된다.
+- `portone` — 브라우저가 포트원 결제창(KPN)으로 결제하고, `confirm_payment` 가 포트원에
+  **직접 물어** 이 주문의 금액·통화·채널로 결제됐는지 확인한 뒤에만 판다
+  (`services/payment_verification`). 결제 id 는 주문 id 다.
+- `stub` — PG 계약 전용. 화면의 확인 팝업이 곧 결제 완료이고 바로 `paid` 로 만든다.
 
 ## 이 파일이 지키는 것
 
@@ -49,7 +50,11 @@ from app.schemas.saju import (
     SharedChartOut,
     SharedFollowUpTurn,
 )
-from app.services import saju_service
+from app.services import payment_verification, saju_service
+from app.services.payment_verification import (  # noqa: F401 - 라우터·테스트가 여기서 가져간다
+    PaymentVerificationUnavailableError,
+    Verdict,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -126,8 +131,8 @@ class PaymentNeedsAttentionError(AppError):
     ## 이 문장은 약관 제6조와 글자까지 같아야 한다
 
     이 상태에서 실제로 일어나는 일은 **사람이 PG 대시보드에서 처리하는 것**이고,
-    화면은 그 사실을 그대로 말해야 한다. (PG 연동이 없는 지금은 이 상태가 새로 생기지
-    않는다 — 예전 주문 행과 PG 를 다시 붙일 때를 위해 남긴다.)
+    화면은 그 사실을 그대로 말해야 한다. 포트원 결제가 PAID 인데 금액·통화·채널이
+    주문과 어긋날 때 생긴다(`payment_verification.Verdict.MISMATCH`).
 
     문구가 약관과 어긋나는 것이 가장 나쁘다 — 약관이 "환불 불가" 라고 적으면서
     화면은 환불을 약속하면 고객은 어느 쪽을 믿어야 하는지 알 수 없고, 분쟁에서는
@@ -176,6 +181,7 @@ async def create_order(birth: BirthInput, repo: SajuOrderRepository) -> SajuOrde
         order_id=order_id,
         amount=settings.saju_report_price,
         teaser=to_teaser_out(reading.teaser),
+        checkout=payment_verification.checkout_info(),
     )
 
 
@@ -185,10 +191,10 @@ async def confirm_payment(
     repo: SajuOrderRepository,
     ask_llm,  # noqa: ANN001 - `(system, user) -> str` 코루틴
 ) -> SajuPaymentConfirmed:
-    """승인(**스텁**) → 접근 토큰 반환. **리포트를 기다리지 않는다.**
+    """결제 확인 → 접근 토큰 반환. **리포트를 기다리지 않는다.**
 
-    PG 연동이 없는 동안은 대기 주문을 그대로 `paid` 로 만든다 — 화면이 "결제 기능은
-    아직 미구현 중입니다" 를 띄우고 확인을 받은 뒤에 부른다.
+    결제창 완료 화면과 포트원 웹훅이 **둘 다** 이 함수를 부른다. 순서는 보장되지 않고
+    둘 다 올 수 있다 — 이미 `paid` 면 다시 확인하지 않고 같은 토큰을 돌려준다.
 
     ## 왜 리포트를 이 요청에서 떼어냈나
 
@@ -209,16 +215,25 @@ async def confirm_payment(
     if order.status == "needs_attention":
         raise PaymentNeedsAttentionError()
 
-    # 이미 `paid` 면 다시 처리하지 않는다. 새로고침·두 번 누르기가 모두 여기로 온다.
+    # 이미 `paid` 면 다시 처리하지 않는다. 새로고침·웹훅·두 번 누르기가 모두 여기로 온다.
     if order.status == "paid":
         return await _start_delivery(order, repo, ask_llm)
 
-    # TODO(payment): PG 를 붙이면 여기서 승인한다 — 요청 금액을 `order.amount` 와
-    # 대조하고, `order.idempotency_key` 로 PG 승인을 부르고, 결과가 미상이면
-    # `repo.mark_needs_attention` 으로 사람에게 넘기고, 거절이면 `pending` 으로 둔다.
-    # 승인된 결제 키를 아래 `mark_paid` 에 넘긴다. 토스 구현은 커밋 `c9630a9` 의
-    # `app/integrations/payment/toss.py` 와 이 함수의 이전 판에 있다.
-    order = await repo.mark_paid(order, None)
+    payment_key: str | None = None
+    if payment_verification.uses_portone():
+        verdict = await payment_verification.verify(order.id, expected_amount=order.amount)
+        if verdict is Verdict.UNKNOWN:
+            raise PaymentVerificationUnavailableError()
+        if verdict is Verdict.NOT_PAID:
+            raise ReportNotReadyError("결제가 완료되지 않았습니다.")
+        if verdict is Verdict.MISMATCH:
+            # 사유에 결제 식별자를 넣지 않는다 — 운영 화면과 로그로 나간다.
+            await repo.mark_needs_attention(order, "결제 금액·통화·채널 불일치")
+            logger.warning("사주 결제 불일치 — 주문 %s", order_id)
+            raise PaymentNeedsAttentionError()
+        payment_key = order.id
+
+    order = await repo.mark_paid(order, payment_key)
     return await _start_delivery(order, repo, ask_llm)
 
 
@@ -233,10 +248,18 @@ async def _start_delivery(
     `GET /saju/reports/{token}` 을 폴링한다.
     """
     if await repo.get_report(order.id) is not None:
-        return SajuPaymentConfirmed(access_token=_token_for(order.id), ready=True)
+        return SajuPaymentConfirmed(
+            access_token=_token_for(order.id), ready=True, amount=order.amount
+        )
 
     _spawn_report_generation(order.id, ask_llm)
-    return SajuPaymentConfirmed(access_token=_token_for(order.id), ready=False)
+    return SajuPaymentConfirmed(
+        access_token=_token_for(order.id), ready=False, amount=order.amount
+    )
+
+
+#: 지금 이 프로세스에서 리포트를 만들고 있는 주문들(`_spawn_report_generation`).
+_generating: set[str] = set()
 
 
 def _spawn_report_generation(order_id: str, ask_llm) -> None:  # noqa: ANN001
@@ -254,18 +277,33 @@ def _spawn_report_generation(order_id: str, ask_llm) -> None:  # noqa: ANN001
     유료 경로는 리포트를 `saju_reports` 에 저장하므로 조회할 곳이 이미 있다. 메모리
     작업 저장소에 또 넣으면 진실이 두 곳에 있게 되고, 재시작하면 그 둘이 어긋난다.
     화면은 DB 를 본다.
+
+    ## 같은 주문은 하나만 돈다
+
+    결제 완료 화면과 포트원 웹훅이 거의 동시에 같은 주문을 확인한다. 둘 다 "리포트가
+    아직 없다" 를 보고 띄우면 36초짜리 LLM 생성이 두 번 돈다 — `_generate_and_store`
+    의 존재 확인은 생성을 **시작할 때만** 본다. 그래서 띄우는 자리에서 막는다.
+    프로세스 안의 막음이다 — 인스턴스가 갈리면 둘 다 돌 수 있고, 그때는 저장이 먼저
+    끝난 쪽을 남긴다(`save_report`).
     """
-    from app.services.saju_job_store import start
+    from app.services import saju_job_store
+
+    if order_id in _generating:
+        return
+    _generating.add(order_id)
 
     async def run() -> None:
         from app.core.database import AsyncSessionLocal
 
-        async with AsyncSessionLocal() as session:
-            await _generate_and_store(order_id, SajuOrderRepository(session), ask_llm)
+        try:
+            async with AsyncSessionLocal() as session:
+                await _generate_and_store(order_id, SajuOrderRepository(session), ask_llm)
+        finally:
+            _generating.discard(order_id)
 
     # 실패 문장이 화면에 닿지 않는다 — 유료 경로는 DB 를 보고, 저장이 안 됐으면
     # `read_paid_report` 가 "만들고 있습니다" 로 답한다. 여기 문장은 로그용이다.
-    start(run, failure_message="리포트 생성에 실패했습니다.")
+    saju_job_store.start(run, failure_message="리포트 생성에 실패했습니다.")
 
 
 async def _generate_and_store(
