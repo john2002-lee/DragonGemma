@@ -20,6 +20,7 @@ export { NoticePopup } from "./components/NoticePopup";
 export { AmbientSides } from "./components/AmbientSides";
 export { PaidReportScreen } from "./components/PaidReportScreen";
 export { PayButton, type PayButtonProps } from "./components/PayButton";
+export { PayCompleteScreen } from "./components/PayCompleteScreen";
 export { ShareButton } from "./components/ShareButton";
 
 /** 웹툰 조각 — 다른 화면이 같은 목소리를 이어 쓸 때를 위해 연다. */

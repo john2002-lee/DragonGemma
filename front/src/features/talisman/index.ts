@@ -5,4 +5,5 @@
  */
 export { TalismanSection } from "./components/TalismanSection";
 export { TalismanOrderView, type TalismanOrder } from "./components/TalismanOrderView";
+export { TalismanPayComplete } from "./components/TalismanPayComplete";
 export { TALISMAN_ITEMS, findTalisman, type TalismanItem } from "./model/catalog";

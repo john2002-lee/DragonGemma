@@ -44,6 +44,13 @@ test("토스가 돌려주는 결제 자격 증명을 지운다", () => {
   );
 });
 
+test("포트원이 돌려주는 결제 id 를 지운다 — 주문 id 라 승인 API 로 토큰을 받을 수 있다", () => {
+  assert.equal(
+    redactUrl("/saju/pay/complete?paymentId=a1b2c3&transactionType=PAYMENT&txId=tx-9"),
+    "/saju/pay/complete?paymentId=[redacted]&transactionType=PAYMENT&txId=[redacted]",
+  );
+});
+
 test("경로 모양은 남는다 — 페이지뷰 분석이 죽으면 안 된다", () => {
   const cleaned = redactUrl("https://aiot21.com/saju/reports/secret");
   assert.ok(cleaned.includes("/saju/reports/"));
