@@ -203,7 +203,7 @@ jobs:
             --region "$GCP_REGION" \
             --image "${{ steps.meta.outputs.image }}" \
             --port 8000 \
-            --memory 2Gi --cpu 2 \
+            --memory 512Mi --cpu 1 \
             --no-cpu-throttling \
             --min-instances 1 --max-instances 3 \
             --timeout 300 --concurrency 40 \

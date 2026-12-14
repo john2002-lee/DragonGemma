@@ -190,9 +190,11 @@ Invoke-GcloudOrDie -What "run deploy" -GcArgs @("run","deploy",$Service,
   "--region",$Region,
   # Dockerfile 의 CMD 가 8000 고정이다. Cloud Run 기본값은 8080 이라 빼면 기동 실패다.
   "--port","8000",
-  # 분리 전(주식 포함) 값을 그대로 옮겼다. 주식 의존(pandas·langgraph)이 빠져 더
-  # 가볍지만, 실측 전에 줄이지 않는다 — 운영 메모리 사용량을 보고 낮춘다.
-  "--memory","2Gi","--cpu","2",
+  # 2026-12-14 실측(2 vCPU·2Gi 운영, 리포트 생성 포함 3시간 p99): 메모리 최대 약 8%
+  # (≈160MiB), CPU 최대 약 12%(≈0.24 vCPU). 그래서 1 vCPU·512Mi 로 낮췄다 — 메모리 여유
+  # 약 3배. 비용은 상시 1대의 vCPU 가 대부분이라 CPU 를 줄이는 것이 핵심이다.
+  # 워크플로(dragongemma-back-deploy.yml)의 배포 스텝도 **같은 값**이어야 한다.
+  "--memory","512Mi","--cpu","1",
   # 결제 뒤 리포트 생성(`services/saju_job_store`)과 파기 배치는 응답을 보낸 **뒤에**
   # 도는 백그라운드 작업이다 (`app/core/background.py`). Cloud Run 기본값은 요청 중에만
   # CPU 를 주므로 이 둘이 없으면 그 작업들이 응답 직후 얼어붙는다.
