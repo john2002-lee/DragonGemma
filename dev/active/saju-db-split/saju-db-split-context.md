@@ -45,4 +45,5 @@ Prod confirm returns 422: Vercel front (main, stub) talks to shared `sajustock-b
   LLM report (new DB); password login error path OK; Google OAuth redirect_uri = dragongemma.com callback, no mismatch.
 - Test orders in new DB (stub paid, no money): talisman ×2 (3,000), saju ×1 (1,000).
 - Follow-ups: real Google/password login by the user; GH Actions on.push + setup-cicd.ps1 (WIF);
+- CI: setup-cicd.ps1 run by USER (provider github-actions-dragongemma, main only). Manual dispatch run 49261639788 succeeded (gate, auth, build, migrate, deploy, health). on.push enabled via PR.
   Cloud Run cost (2vCPU/2GiB/min 1); old saju rows remain in shared stock DB.
