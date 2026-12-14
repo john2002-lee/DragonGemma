@@ -16,3 +16,8 @@
 - [x] local E2E: fake-key portone (SDK call → error msg; complete page 503/retry/cancel), stub regression (talisman, saju)
 - [x] code-reviewer → 반영 (#1 single-flight, #2 gateway cache, #3 BFF timeout, #5 bfcache, #6 no message echo, #8 comments, #9 webhook decode). 보류: #4 revenue dedupe, #7 store_id
 - [x] 실제 테스트 채널 결제 E2E (2026-12-14: 부적 3,000원·사주 1,000원 — PortOne PAID·금액·채널 일치, 다운로드·리포트 생성 확인. 웹훅은 배포 후 확인)
+- [x] 운영 전환: PAYMENT_PROVIDER=portone (KPN 테스트 채널, PG 심사용) — PR #5
+- [x] 운영 웹훅 수신 확인 (V2 테스트 시크릿, 200) — PR #7 주석
+- [x] Gemini 503 재시도 2회 + 예산식 수정 — PR #6
+- [ ] 실연동 채널 전환: 채널 키 + V2 실연동 웹훅 시크릿 교체 → 실결제 1건 + 환불로 검증
+- [ ] 보류 리뷰 #4 매출 이벤트 중복, #7 store_id 검증
