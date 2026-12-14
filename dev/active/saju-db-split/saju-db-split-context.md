@@ -1,6 +1,6 @@
 # saju-db-split — context
 
-Last Updated: 2026-12-14
+Last Updated: 2026-12-14 (cutover done; CI auto-deploy on; right-sized)
 
 ## Why
 Prod confirm returns 422: Vercel front (main, stub) talks to shared `sajustock-back` (2026-10-19 Toss build).
@@ -47,3 +47,21 @@ Prod confirm returns 422: Vercel front (main, stub) talks to shared `sajustock-b
 - Follow-ups: real Google/password login by the user; GH Actions on.push + setup-cicd.ps1 (WIF);
 - CI: setup-cicd.ps1 run by USER (provider github-actions-dragongemma, main only). Manual dispatch run 49261639788 succeeded (gate, auth, build, migrate, deploy, health). on.push enabled via PR.
   Cloud Run cost (2vCPU/2GiB/min 1); old saju rows remain in shared stock DB.
+
+## After cutover (2026-12-14)
+- PR #2 docs merged. Vercel: production front = project `dragonjemma` (this repo, root front/), domains moved.
+  Old project `saju-stock` (linked to sajuStock repo) has no domain now.
+- CI: USER ran setup-cicd.ps1 (classifier denies IAM changes for Claude) → WIF provider
+  `github-actions-dragongemma` (DragonGemma@main only). Manual dispatch passed; PR #3 enabled `on.push`
+  (back/** or workflow file) → every merge to main auto-deploys dragongemma-back.
+- PR #4: Cloud Run 2 vCPU/2Gi → 1 vCPU/512Mi (measured p99: mem ~8%, CPU ~12%; single uvicorn worker).
+  min-instances 1 + --no-cpu-throttling kept: report generation/follow-ups run after the response
+  (saju_job_store, in-memory). User declined scale-to-zero ("그냥 놔둬").
+- Note: deploy.ps1 with `-ExecutionPolicy Bypass` and IAM scripts are denied by the auto-mode classifier →
+  user runs them; gh pr merge needs an explicit user request.
+
+## Next steps
+1. Watch Cloud Run logs for OOM at 512Mi during real report traffic.
+2. Optional cleanup (ask first): old saju rows in the shared stock DB; Vercel `saju-stock` project; local
+   `OLD_DATABASE_URL` in back/.env; stub-paid test orders in the new DB (talisman ×2, saju ×1).
+3. TEST_DATABASE_URL is still dead → 37 DB tests skipped in CI / error locally. Needs a separate test DB.
