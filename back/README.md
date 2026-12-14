@@ -43,6 +43,7 @@ uv run python -m scripts.verify_llm            # LLM 라이브 확인
 | 사주 (유료) | `/saju/payment/config` · `/saju/orders` · `/saju/payments/confirm` · `/saju/reports/{token}*` | 결제 확인 뒤에만 저장 |
 | 공유 | `/saju/shares*` | 여덟 글자 + 무료 요약을 7일 |
 | 부적 | `/api/v1/talismans/*` | 결제 확인된 토큰으로 원본 1회 다운로드 |
+| 결제 웹훅 | `POST /api/v1/payments/portone/webhook` | 포트원이 직접 부른다 · 헤더 서명 |
 | 접속 기록 | `POST /api/v1/visits/touch` | 하루 1회 · 멱등 |
 | 관리자 | `/api/v1/admin/*` | 전체가 `X-Admin-Key` 로 잠긴다 |
 
