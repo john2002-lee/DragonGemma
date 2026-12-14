@@ -10,26 +10,22 @@
 #   - Secret Manager 이름에 `DRAGONGEMMA_` 접두가 붙는다 (`deploy/secret-keys.txt` 머리말).
 #     바인딩은 `KEY=DRAGONGEMMA_KEY:latest` — 컨테이너 안의 이름은 접두 없이 그대로다.
 #
-# ## 지금은 수동 실행(workflow_dispatch)만 켜 두었다
+# ## 트리거
 #
-# 사주 전용 DB 와 `DRAGONGEMMA_*` 시크릿이 아직 없다(2026-11-16). 그 상태로 push 트리거를
-# 켜면 `back` 을 건드리는 커밋마다 빌드 5분을 태우고 시크릿 단계에서 죽는다.
-# 준비 순서:
-#   1. 새 Supabase 프로젝트 → `alembic upgrade head` → `scripts.migrate_from_sajustock`
-#   2. 로컬에서 `back/deploy/deploy.ps1` 한 번 (시크릿 값 업로드 + 첫 배포)
-#   3. 아래 `on.push` 주석을 푼다
+# main 에 `back/**` 또는 이 파일이 바뀌어 push 되면 돈다. 수동 실행(workflow_dispatch)도 남겨 둔다.
+# 2026-12-14 사주 전용 DB 분리·`DRAGONGEMMA_*` 시크릿 등록·첫 배포(deploy.ps1)를 마치고 켰다
+# (back/README.md "전환 순서" 실행 기록).
 #
 # **GitHub 시크릿을 쓰지 않는다** — back-deploy.yml 과 같은 이유(공개 저장소, WIF).
 
 name: dragongemma back deploy
 
 on:
-  # 준비가 끝나면 주석을 푼다 (위 "지금은 수동 실행만" 절).
-  # push:
-  #   branches: [main]
-  #   paths:
-  #     - 'back/**'
-  #     - '.github/workflows/dragongemma-back-deploy.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'back/**'
+      - '.github/workflows/dragongemma-back-deploy.yml'
   workflow_dispatch:
 
 # cancel-in-progress 를 끄는 이유는 back-deploy.yml 과 같다 — 마이그레이션 잡이 겹치지 않게.
