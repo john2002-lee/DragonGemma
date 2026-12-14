@@ -68,5 +68,8 @@ def worst_case_seconds(
     두지 않는 이유는 여기서 시험할 수 있게 하기 위해서다.
     """
     sdk_attempts = timeout_seconds * (max_retries + 1)
-    transient = transient_retries * (FAST_FAILURE_ALLOWANCE_SECONDS + backoff_seconds)
+    # 대기는 n 번째 재시도 앞에서 backoff × n 이다(`integrations/llm._with_transient_retry`).
+    # 그래서 합은 backoff × (1 + 2 + … + n) — 매번 같은 값으로 세면 짧게 잡는다.
+    waits = backoff_seconds * transient_retries * (transient_retries + 1) / 2
+    transient = transient_retries * FAST_FAILURE_ALLOWANCE_SECONDS + waits
     return sdk_attempts + transient

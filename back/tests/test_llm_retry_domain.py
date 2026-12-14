@@ -15,7 +15,10 @@
 둘 다 원인이 이 판정이라는 것이 드러나지 않는 종류라 여기서 고정한다.
 """
 
+from pathlib import Path
+
 import pytest
+import yaml
 
 from app.core.config import Settings
 from app.domain.llm_retry import (
@@ -63,6 +66,15 @@ class TestWorstCase:
         assert base == 45
         assert one == 45 + FAST_FAILURE_ALLOWANCE_SECONDS + 0.5
 
+    def test_backoff_grows_with_each_retry(self) -> None:
+        """`_with_transient_retry` 는 n 번째 재시도 앞에서 `backoff × n` 을 기다린다.
+        예산 계산이 대기를 매번 같은 값으로 세면 실제보다 짧게 잡는다."""
+        two = worst_case_seconds(
+            timeout_seconds=45, max_retries=0, transient_retries=2, backoff_seconds=1.0
+        )
+
+        assert two == 45 + 2 * FAST_FAILURE_ALLOWANCE_SECONDS + (1.0 + 2.0)
+
     def test_sdk_retries_cost_a_whole_timeout_each(self) -> None:
         """`llm_max_retries` 는 성질이 다르다 — 이쪽은 상한을 통째로 한 번 더 쓴다."""
         assert (
@@ -95,3 +107,34 @@ class TestSettingsInvariant:
         """새 손잡이도 같은 예산 안에 있다. 무제한으로 늘릴 수 있으면 뜻이 없다."""
         with pytest.raises(ValueError):
             Settings(llm_transient_retries=3, llm_timeout_seconds=45.0)
+
+
+#: 운영 배포가 쓰는 비밀 아닌 설정. `deploy.ps1` 과 워크플로가 `--env-vars-file` 로 넘긴다.
+DEPLOY_ENV = Path(__file__).resolve().parents[1] / "deploy" / "env.yaml"
+
+
+class TestProductionLlmConfig:
+    """운영 값이 기본값과 따로 놀 수 있다 — 기동 거부는 배포 뒤에야 드러나므로 여기서 본다."""
+
+    def _production(self) -> Settings:
+        values = yaml.safe_load(DEPLOY_ENV.read_text(encoding="utf-8"))
+        llm = {key.lower(): value for key, value in values.items() if key.startswith("LLM_")}
+        return Settings(**llm)
+
+    def test_retries_a_demand_spike_more_than_once(self) -> None:
+        """2026-12-14 운영: 503(high demand)이 첫 호출과 1회 재시도를 모두 맞아 유료
+        리포트가 간이 리포트로 떨어졌다. 한 번으로는 짧은 과부하도 못 넘긴다."""
+        s = self._production()
+
+        assert s.llm_transient_retries >= 2
+
+    def test_fits_the_call_budget(self) -> None:
+        s = self._production()
+        worst = worst_case_seconds(
+            timeout_seconds=s.llm_timeout_seconds,
+            max_retries=s.llm_max_retries,
+            transient_retries=s.llm_transient_retries,
+            backoff_seconds=s.llm_transient_backoff_seconds,
+        )
+
+        assert worst <= s.llm_call_budget_seconds
