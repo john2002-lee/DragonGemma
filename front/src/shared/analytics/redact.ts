@@ -8,8 +8,9 @@
  *   - `/saju/reports/<token>` — 백엔드가 명시한다: "**토큰이 곧 자격 증명이다.**
  *     주소를 아는 사람이 산 사람이므로 로그인이 없다"
  *     (`back/app/api/v1/endpoints/saju.py` 의 `read_saju_report`).
- *   - `/saju/pay/success?paymentKey=…&orderId=…` — 토스가 결제 자격 증명을 질의로
- *     돌려보낸다.
+ *   - `/saju/pay/complete?paymentId=…` · `/talisman/pay/complete?paymentId=…` — 포트원이
+ *     결제 id 를 질의로 돌려보낸다. 결제 id 는 **주문 id** 이고, 결제된 주문의 id 로
+ *     승인 API 를 부르면 접근 토큰이 나온다.
  *
  * 오토캡처의 페이지뷰는 **전체 URL** 을 이벤트 속성에 싣는다. 그대로 두면 구매한
  * 리포트의 토큰과 결제 키가 분석 도구에 저장되고, 그 순간 Amplitude 계정 접근
@@ -41,13 +42,16 @@ const BLOCKED_PLACEHOLDER = "[blocked]";
 /**
  * 질의 문자열에서 지울 이름들.
  *
- * `amount` 까지 넣는 이유는 금액이 비밀이라서가 아니라, 토스 리다이렉트의 세 값이
- * **함께 있어야** 승인 요청을 만들 수 있기 때문이다. 하나를 지우면 조합이 깨진다.
+ * `paymentKey`·`orderId`·`amount` 는 예전 토스 리다이렉트의 세 값이다(함께 있어야 승인
+ * 요청을 만들 수 있었다). 옛 주소가 다시 들어와도 새지 않게 남겨 둔다.
+ * `paymentId`·`txId` 는 포트원 리다이렉트의 결제 식별자다.
  */
 const SECRET_PARAMS = [
   "paymentKey",
   "orderId",
   "amount",
+  "paymentId",
+  "txId",
   "token",
   "access_token",
 ] as const;

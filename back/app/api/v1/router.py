@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter
 
-from app.api.v1.endpoints import admin, saju, saju_shares, talismans, visits
+from app.api.v1.endpoints import admin, payments, saju, saju_shares, talismans, visits
 
 api_router = APIRouter()
 # 접속 기록은 **일반 사용자 경로**다 — 모든 방문자가 부르고 관리자 키가 없다.
@@ -19,5 +19,7 @@ api_router.include_router(saju_shares.router)
 # 디지털 부적 판매. 사주와 같은 결제 키를 쓰지만 **로직은 따로다** — 주문에
 # 개인정보가 없고, 원본은 결제가 확인된 토큰으로만 나간다(endpoints/talismans.py).
 api_router.include_router(talismans.router)
+# 포트원 웹훅. 포트원 서버가 직접 부르고 헤더 서명으로 인증한다(endpoints/payments.py).
+api_router.include_router(payments.router)
 # 관리자 라우터는 **전체가 X-Admin-Key 로 잠겨 있다** (endpoints/admin.py 모듈 주석).
 api_router.include_router(admin.router)

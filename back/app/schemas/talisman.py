@@ -4,6 +4,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field
 
+from app.schemas.payment import PortOneCheckout
+
 
 class TalismanOrderRequest(BaseModel):
     talisman_id: str = Field(min_length=1, max_length=32)
@@ -15,13 +17,13 @@ class TalismanOrderCreated(BaseModel):
     order_id: str
     amount: int
     order_name: str
+    #: 포트원 결제창을 열 값. `None` 이면 스텁 결제다(화면은 확인 팝업을 띄운다).
+    checkout: PortOneCheckout | None = None
 
 
 class TalismanConfirmRequest(BaseModel):
-    """PG 연동이 없는 동안은 주문번호만 받는다(승인 스텁).
-
-    TODO(payment): PG 를 붙이면 그 승인에 필요한 값(결제 키·금액)을 여기 더한다.
-    """
+    """주문번호만 받는다. 주문 id 가 곧 포트원 결제 id 이고, 금액은 서버가 주문에서
+    읽어 포트원 응답과 대조한다 — 클라이언트가 보낸 금액·결제 키를 믿지 않는다."""
 
     order_id: str = Field(min_length=1, max_length=40)
 

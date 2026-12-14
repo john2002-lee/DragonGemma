@@ -2,9 +2,14 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useId, useRef, useState } from "react";
-import { ApiError, bff } from "@/lib/http/browser";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { bff } from "@/lib/http/browser";
 import { PAYMENT_STUB_NOTICE } from "@/lib/config/payment-mode";
+import {
+  buildPaymentRequest,
+  requestCardPayment,
+  type PortOneCheckout,
+} from "@/lib/payment/portone";
 import { NoticeDialog } from "@/shared/ui";
 import {
   TALISMAN_DELIVERY_NOTE,
@@ -20,17 +25,14 @@ import { orderPath } from "../model/checkout";
 /**
  * 부적 결제 패널 — 고지 · 동의 · 결제 버튼.
  *
- * **지금은 PG 연동이 없다**(`lib/config/payment-mode`). 버튼을 누르면 "결제 기능은
- * 아직 미구현 중입니다." 팝업이 뜨고, [확인]을 누르면 결제가 끝난 것으로 보고 이어 간다:
+ * 결제 방식은 **서버가 정한다** — 주문 생성 응답의 `checkout`(사주 `PayButton` 과 같은 규칙).
  *
- *   주문 생성(`/api/talismans/orders`) → 승인 스텁(`/api/talismans/payments/confirm`) →
- *   `/talisman/orders/{token}` (다운로드는 원래 흐름 그대로)
+ * - **포트원**: 포트원 결제창(KPN 카드) → `/talisman/pay/complete`(`TalismanPayComplete`)가
+ *   서버 승인 → `/talisman/orders/{token}`
+ * - **스텁**(PG 계약 전): "결제 기능은 아직 미구현 중입니다." 팝업 → [확인] → 승인 스텁 →
+ *   `/talisman/orders/{token}`
  *
- * 금액과 주문번호는 **서버가 정한다.** PG 를 다시 붙여도 이 순서는 그대로다.
- *
- * TODO(payment): PG 를 붙이면 [확인] 자리에서 PG 결제창을 열고(금액·주문명은 주문이
- * 준 값), 성공 페이지에서 승인을 부른 뒤 `orderPath(token)` 으로 보낸다. 토스 구현은
- * 커밋 `c9630a9` 의 이 파일과 `TalismanPaySuccess` 에 있다.
+ * 금액·주문명·주문번호는 **서버가 정한다.** 주문 id 가 곧 포트원 결제 id 다.
  *
  * 사주 컴포넌트를 가져다 쓰지 않는다. 부적은 사주와 별개 상품이고, 사주 feature 를
  * 접을 때 이 화면이 함께 깨지면 안 된다(로또와 같은 규칙).
@@ -40,7 +42,11 @@ interface OrderCreated {
   order_id: string;
   amount: number;
   order_name: string;
+  checkout: PortOneCheckout | null;
 }
+
+/** 포트원 결제창이 돌아올 자리. */
+const COMPLETE_PATH = "/talisman/pay/complete";
 
 interface PaymentConfirmed {
   access_token: string;
@@ -59,46 +65,90 @@ export function TalismanCheckout({ item }: { item: TalismanItem }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const agreeId = useId();
-  /** 이미 만든 주문. 확정 실패 뒤 재시도는 이것을 다시 확정한다(확정은 멱등 — `PayButton` 주석). */
-  const pendingOrderId = useRef<string | null>(null);
-  /** 키 반복 등으로 [확인]이 두 번 들어와도 한 번만 진행한다. */
+  /** 이미 만든 주문. 다시 누르면 이것을 쓴다(사주 `PayButton` 의 같은 주석). */
+  const pendingOrder = useRef<OrderCreated | null>(null);
+  /** 두 번 눌러도 한 번만 진행한다. */
   const inFlight = useRef(false);
 
-  function handlePay() {
+  // 결제창으로 떠난 뒤 뒤로 가기로 돌아오면 브라우저가 이 페이지를 **얼어붙은 그대로**
+  // (bfcache) 되살린다 — 로딩 중 상태라 버튼이 영영 눌리지 않는다. 그때 풀어 준다.
+  useEffect(() => {
+    function onPageShow(event: PageTransitionEvent) {
+      if (!event.persisted) return;
+      inFlight.current = false;
+      setLoading(false);
+    }
+    window.addEventListener("pageshow", onPageShow);
+    return () => window.removeEventListener("pageshow", onPageShow);
+  }, []);
+
+  function fail(err: unknown) {
+    setError(
+      err instanceof Error && err.message
+        ? err.message
+        : "주문을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.",
+    );
+    setLoading(false);
+    inFlight.current = false;
+  }
+
+  async function handlePay() {
+    if (inFlight.current) return;
+    inFlight.current = true;
     setError(null);
-    setDialogOpen(true);
+    setLoading(true);
+    try {
+      if (pendingOrder.current === null) {
+        const created = await bff.post<OrderCreated>("/api/talismans/orders", {
+          talisman_id: item.id,
+        });
+        if (!created) throw new Error("주문을 만들지 못했습니다.");
+        pendingOrder.current = created;
+      }
+      const order = pendingOrder.current;
+
+      if (!order.checkout) {
+        // 스텁 — 팝업의 [확인]이 결제를 대신한다.
+        setLoading(false);
+        inFlight.current = false;
+        setDialogOpen(true);
+        return;
+      }
+
+      const result = await requestCardPayment(
+        buildPaymentRequest({
+          checkout: order.checkout,
+          paymentId: order.order_id,
+          orderName: order.order_name,
+          amount: order.amount,
+          origin: window.location.origin,
+          completePath: COMPLETE_PATH,
+        }),
+      );
+      if (!result.ok) throw new Error(result.message);
+      // 결제창이 완료 페이지로 이동시킨다. 로딩을 풀지 않는다 — 다시 누르지 않게.
+    } catch (err) {
+      fail(err);
+    }
   }
 
   const handleDismiss = useCallback(() => setDialogOpen(false), []);
 
-  async function handleConfirm() {
-    if (inFlight.current) return;
+  /** 스텁 모드의 [확인]. */
+  async function handleStubConfirm() {
+    const order = pendingOrder.current;
+    if (inFlight.current || order === null) return;
     inFlight.current = true;
     setDialogOpen(false);
     setLoading(true);
     try {
-      if (pendingOrderId.current === null) {
-        const order = await bff.post<OrderCreated>("/api/talismans/orders", {
-          talisman_id: item.id,
-        });
-        if (!order) throw new Error("주문을 만들지 못했습니다.");
-        pendingOrderId.current = order.order_id;
-      }
-
       const confirmed = await bff.post<PaymentConfirmed>("/api/talismans/payments/confirm", {
-        order_id: pendingOrderId.current,
+        order_id: order.order_id,
       });
       if (!confirmed) throw new Error("주문을 확정하지 못했습니다.");
-
       router.replace(orderPath(confirmed.access_token));
     } catch (err) {
-      setError(
-        err instanceof ApiError
-          ? err.message
-          : "주문을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.",
-      );
-      setLoading(false);
-      inFlight.current = false;
+      fail(err);
     }
   }
 
@@ -164,7 +214,7 @@ export function TalismanCheckout({ item }: { item: TalismanItem }) {
       <NoticeDialog
         open={dialogOpen}
         message={PAYMENT_STUB_NOTICE}
-        onConfirm={handleConfirm}
+        onConfirm={handleStubConfirm}
         onDismiss={handleDismiss}
       />
     </div>

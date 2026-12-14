@@ -46,8 +46,12 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         logger.warning("ADMIN_API_KEY 가 없어 관리자 엔드포인트가 닫혀 있습니다")
     if not settings.saju_payment_enabled:
         logger.warning(
-            "SAJU_ACCESS_TOKEN_SECRET 이 없어 유료 리포트·부적 주문이 닫혀 있습니다"
+            "유료 리포트·부적 주문이 닫혀 있습니다 — SAJU_ACCESS_TOKEN_SECRET, 그리고 "
+            "PAYMENT_PROVIDER=portone 이면 PORTONE_STORE_ID·PORTONE_CHANNEL_KEY·"
+            "PORTONE_API_SECRET 을 확인하세요"
         )
+    elif settings.payment_provider == "stub":
+        logger.warning("결제가 스텁입니다(PAYMENT_PROVIDER=stub) — 결제 없이 판매됩니다")
 
     # 토큰 사용량의 도착지를 여기서 꽂는다. **합성 루트가 하는 일이다** —
     # `integrations/llm.py` 는 저장소를 import 할 수 없고(계층이 뒤집힌다), 그래서

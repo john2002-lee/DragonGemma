@@ -20,13 +20,15 @@ import pytest
 
 from app.core.config import settings
 from app.domain.saju.followup import MAX_FOLLOW_UPS
+from app.integrations.payment.portone import NOT_FOUND, UNKNOWN, PaymentLookup
 from app.schemas.saju import BirthInput
-from app.services import saju_job_store, saju_order_service
+from app.services import payment_verification, saju_job_store, saju_order_service
 from app.services.saju_order_service import (
     NoFollowUpSlotsError,
     OrderNotFoundError,
     PaymentDisabledError,
     PaymentNeedsAttentionError,
+    PaymentVerificationUnavailableError,
     ReportGeneratingError,
     ReportNotReadyError,
     confirm_payment,
@@ -187,14 +189,47 @@ class FakeRepo:
 @pytest.fixture(autouse=True)
 def clean_jobs():
     saju_job_store.reset_for_tests()
+    saju_order_service._generating.clear()
     yield
     saju_job_store.reset_for_tests()
+    saju_order_service._generating.clear()
 
 
 @pytest.fixture(autouse=True)
 def selling(monkeypatch):
-    """주문을 받을 수 있는 상태 — 승인 스텁도 이 조건을 본다."""
+    """주문을 받을 수 있는 상태(스텁 결제). 포트원 경로는 `portone` 픽스처가 바꾼다."""
     monkeypatch.setattr(settings, "saju_access_token_secret", "s3cret", raising=False)
+    monkeypatch.setattr(settings, "payment_provider", "stub")
+
+
+CHANNEL = "channel-live-1"
+
+
+class FakeGateway:
+    def __init__(self, result: PaymentLookup):
+        self.result = result
+        self.asked: list[str] = []
+
+    async def lookup(self, payment_id: str) -> PaymentLookup:
+        self.asked.append(payment_id)
+        return self.result
+
+
+@pytest.fixture
+def portone(monkeypatch):
+    """포트원 결제 모드. 조회 결과는 `gateway.result` 로 정한다(기본: 맞는 PAID)."""
+    monkeypatch.setattr(settings, "payment_provider", "portone")
+    monkeypatch.setattr(settings, "portone_store_id", "store-1")
+    monkeypatch.setattr(settings, "portone_channel_key", CHANNEL)
+    monkeypatch.setattr(settings, "portone_api_secret", "api-secret")
+    gateway = FakeGateway(
+        PaymentLookup(status="PAID", amount=9900, currency="KRW", channel_key=CHANNEL)
+    )
+    monkeypatch.setattr(payment_verification, "gateway", lambda: gateway)
+    monkeypatch.setattr(
+        saju_order_service, "_spawn_report_generation", lambda _order_id, _ask: None
+    )
+    return gateway
 
 
 async def ask_llm(_system: str, _user: str) -> str:  # pragma: no cover
@@ -270,6 +305,77 @@ class TestConfirmPayment:
             await confirm_payment(order_id="order-1", repo=repo, ask_llm=ask_llm)
 
         assert repo.marked_paid == 0
+
+
+class TestConfirmPaymentPortOne:
+    """포트원 모드 — 서버가 포트원에 **직접 물어본** 결과로만 판다."""
+
+    @pytest.mark.asyncio
+    async def test_verified_payment_marks_paid_with_the_payment_id(self, portone):
+        repo = FakeRepo(FakeOrder())
+
+        result = await confirm_payment(order_id="order-1", repo=repo, ask_llm=ask_llm)
+
+        # 주문 id 가 곧 결제 id 다 — 조회도 그 값으로, 저장도 그 값으로.
+        assert portone.asked == ["order-1"]
+        assert repo.order is not None
+        assert repo.order.status == "paid"
+        assert repo.order.payment_key == "order-1"
+        assert result.access_token
+        # 매출 이벤트가 쓸 금액. 화면이 URL 이나 상수에서 꺼내지 않게 서버가 준다.
+        assert result.amount == 9900
+
+    @pytest.mark.parametrize("status", [NOT_FOUND, "READY", "FAILED", "CANCELLED"])
+    @pytest.mark.asyncio
+    async def test_unpaid_order_stays_pending(self, portone, status):
+        """결제창을 닫았거나 카드가 거절됐다. 다시 결제할 수 있게 주문을 그대로 둔다."""
+        portone.result = PaymentLookup(status=status)
+        repo = FakeRepo(FakeOrder())
+
+        with pytest.raises(ReportNotReadyError):
+            await confirm_payment(order_id="order-1", repo=repo, ask_llm=ask_llm)
+
+        assert repo.marked_paid == 0
+        assert repo.attention == []
+        assert repo.order is not None
+        assert repo.order.status == "pending"
+
+    @pytest.mark.asyncio
+    async def test_lookup_failure_is_retryable_and_touches_nothing(self, portone):
+        """모른다 — 거절도 사람 호출도 아니다. 조회는 읽기라 다시 물으면 된다."""
+        portone.result = PaymentLookup(status=UNKNOWN)
+        repo = FakeRepo(FakeOrder())
+
+        with pytest.raises(PaymentVerificationUnavailableError) as caught:
+            await confirm_payment(order_id="order-1", repo=repo, ask_llm=ask_llm)
+
+        assert caught.value.status_code == 503
+        assert repo.marked_paid == 0
+        assert repo.attention == []
+
+    @pytest.mark.asyncio
+    async def test_paid_with_the_wrong_amount_goes_to_a_human(self, portone):
+        """돈은 나갔지만 주문 금액이 아니다. 팔지도 버리지도 않는다."""
+        portone.result = PaymentLookup(
+            status="PAID", amount=100, currency="KRW", channel_key=CHANNEL
+        )
+        repo = FakeRepo(FakeOrder())
+
+        with pytest.raises(PaymentNeedsAttentionError):
+            await confirm_payment(order_id="order-1", repo=repo, ask_llm=ask_llm)
+
+        assert repo.marked_paid == 0
+        assert len(repo.attention) == 1
+        assert "order-1" not in repo.attention[0]  # 사유에 결제 식별자를 넣지 않는다
+
+    @pytest.mark.asyncio
+    async def test_already_paid_order_is_not_looked_up_again(self, portone):
+        repo = FakeRepo(FakeOrder(status="paid"), report=FakeReport())
+
+        result = await confirm_payment(order_id="order-1", repo=repo, ask_llm=ask_llm)
+
+        assert portone.asked == []
+        assert result.ready is True
 
 
 class TestReadPaidReport:
@@ -775,3 +881,55 @@ class TestSharedFollowUps:
         assert "access_token" not in raw
         assert "token" not in raw
         assert "solar_date" not in raw
+
+
+class TestReportGenerationSingleFlight:
+    """결제 완료 화면과 포트원 웹훅이 **거의 동시에** 같은 주문을 확인한다.
+
+    둘 다 리포트가 아직 없는 것을 보고 생성을 띄우면 LLM 이 두 번 돈다(36초짜리).
+    같은 주문의 생성은 하나만 돈다.
+    """
+
+    @pytest.mark.asyncio
+    async def test_second_spawn_for_the_same_order_is_skipped(self, monkeypatch):
+        started: list[str] = []
+        monkeypatch.setattr(
+            saju_job_store,
+            "start",
+            lambda run, *, failure_message: started.append(failure_message),
+        )
+
+        saju_order_service._spawn_report_generation("order-1", ask_llm)
+        saju_order_service._spawn_report_generation("order-1", ask_llm)
+        saju_order_service._spawn_report_generation("order-2", ask_llm)
+
+        assert len(started) == 2
+
+    @pytest.mark.asyncio
+    async def test_order_can_generate_again_after_the_first_run_ends(self, monkeypatch):
+        """끝난 뒤(실패 포함)에는 다시 띄울 수 있어야 한다 — 안 그러면 영영 막힌다."""
+        runs: list = []
+        monkeypatch.setattr(
+            saju_job_store, "start", lambda run, *, failure_message: runs.append(run)
+        )
+
+        async def boom(*_args, **_kwargs):
+            raise RuntimeError("db down")
+
+        monkeypatch.setattr(saju_order_service, "_generate_and_store", boom)
+
+        class NoSession:
+            async def __aenter__(self):
+                return None
+
+            async def __aexit__(self, *_):
+                return False
+
+        monkeypatch.setattr("app.core.database.AsyncSessionLocal", lambda: NoSession())
+
+        saju_order_service._spawn_report_generation("order-1", ask_llm)
+        with pytest.raises(RuntimeError):
+            await runs[0]()
+        saju_order_service._spawn_report_generation("order-1", ask_llm)
+
+        assert len(runs) == 2

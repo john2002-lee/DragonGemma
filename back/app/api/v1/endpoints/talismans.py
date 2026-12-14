@@ -35,9 +35,9 @@ async def create_talisman_order(
 async def confirm_talisman_payment(
     payload: TalismanConfirmRequest, repo: TalismanRepo
 ) -> TalismanPaymentConfirmed:
-    """승인(**스텁**) → 접근 토큰. PG 연동이 없는 동안은 결제 없이 `paid` 로 만든다.
+    """결제 확인 → 접근 토큰. 포트원 모드면 포트원에 직접 물어 확인한다.
 
-    같은 요청이 두 번 와도 다시 처리하지 않는다.
+    결제 완료 화면과 웹훅이 둘 다 부를 수 있다. 같은 요청이 두 번 와도 다시 처리하지 않는다.
     """
     return await talisman_order_service.confirm_payment(order_id=payload.order_id, repo=repo)
 

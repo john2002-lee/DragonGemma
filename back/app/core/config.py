@@ -72,7 +72,7 @@ class Settings(BaseSettings):
     #: 거부한다** — 그 조합이 위 ①을 만드는 정확한 조건이다 (`core/database.create_all`).
     db_create_all_on_startup: bool = False
 
-    # --- 외부 HTTP --- (현재 쓰는 곳 없음. PG 를 다시 붙이면 그 승인 호출이 쓴다)
+    # --- 외부 HTTP --- 포트원 결제 조회의 상한(`integrations/payment/portone`)
     http_timeout_seconds: float = Field(default=20.0, gt=0)
 
     # --- 관리자 ---
@@ -89,8 +89,23 @@ class Settings(BaseSettings):
     #: 어긋나는 순간이 생긴다. 바꿀 때는 이 한 줄을 고친다.
     saju_report_price: int = 1000
 
-    # TODO(payment): PG 를 다시 붙이면 그 시크릿 키를 여기 두고 `saju_payment_enabled`
-    # 의 조건에 더한다. 토스 연동(2026-12 에 제거)은 커밋 `c9630a9` 의 `toss_secret_key` 를 본다.
+    # --- 결제 (포트원 V2) ---
+    #: `portone` — 포트원 결제창 + 서버 조회로 결제를 확인한다.
+    #: `stub`    — 결제창 없이 확인 팝업이 곧 결제 완료다(PG 계약 전 운영·개발용).
+    #:
+    #: **기본값이 `portone` 인 이유:** 설정을 빠뜨린 서버가 공짜로 파는 일이 없게 한다.
+    #: 포트원 키가 없으면 `saju_payment_enabled` 가 거짓이 되어 판매가 꺼진다.
+    #: 스텁은 명시해야만 켜진다.
+    payment_provider: Literal["portone", "stub"] = "portone"
+    #: 상점 아이디·채널 키는 **비밀이 아니다** — 브라우저가 결제창을 열 때 쓴다
+    #: (주문 생성 응답의 `checkout`). 채널 키는 승인 검증에도 쓴다: 결제가 이 채널을
+    #: 거쳤는지 대조해, 테스트 채널로 결제하고 실 상품을 받는 경로를 막는다.
+    portone_store_id: str | None = None
+    portone_channel_key: str | None = None
+    #: 결제 조회용 V2 API Secret. **서버에만** 둔다.
+    portone_api_secret: str | None = None
+    #: 웹훅 서명 검증 비밀(`whsec_…`). 없으면 웹훅 엔드포인트가 닫힌다(503).
+    portone_webhook_secret: str | None = None
 
     #: 리포트 접근 토큰(HMAC)의 비밀키. 이것이 바뀌면 **이미 발급된 모든 링크가
     #: 열리지 않는다** — 토큰이 주문 id 에서 파생되기 때문이다. 배포 간에 고정해야 한다.
@@ -148,16 +163,25 @@ class Settings(BaseSettings):
 
     @property
     def saju_payment_enabled(self) -> bool:
-        """주문(유료 상품)을 받을 수 있는 상태인가.
+        """주문(유료 상품)을 받을 수 있는 상태인가. 사주·부적이 함께 쓴다.
 
-        **지금은 PG 연동이 없다** — 결제는 스텁이라 확인 버튼이 곧 결제 완료다
-        (`saju_order_service.confirm_payment`). 그래서 조건은 토큰 비밀키 하나다:
-        이것이 없으면 산 것을 열 토큰을 낼 수 없다.
-
-        이름에 `payment` 가 남은 것은 여러 엔드포인트·테스트가 이 이름으로 부르고,
-        PG 를 다시 붙이면 그 키가 이 조건에 다시 들어오기 때문이다.
+        1. 토큰 비밀키 — 없으면 산 것을 열 토큰을 낼 수 없다.
+        2. 결제 수단 — `stub` 이면 그것으로 충분하고, `portone` 이면 결제창을 열 값
+           (상점·채널)과 결제를 확인할 값(API Secret)이 모두 있어야 한다. 하나라도
+           없으면 결제창이 안 열리거나, 열려도 승인을 확인할 수 없어 돈만 받는다.
         """
-        return bool((self.saju_access_token_secret or "").strip())
+        if not _filled(self.saju_access_token_secret):
+            return False
+        if self.payment_provider == "stub":
+            return True
+        return self.portone_configured
+
+    @property
+    def portone_configured(self) -> bool:
+        return all(
+            _filled(value)
+            for value in (self.portone_store_id, self.portone_channel_key, self.portone_api_secret)
+        )
 
     # --- LLM (Google Gemini) ---
     # 미설정 시 SDK가 GOOGLE_API_KEY / GEMINI_API_KEY 환경 변수를 읽는다.
@@ -271,6 +295,10 @@ class Settings(BaseSettings):
         True 가 "쓸 수 있다" 다 — 키가 없으면 잠기는 것이 아니라 기능 자체가 없다.
         """
         return bool((self.admin_api_key or "").strip())
+
+
+def _filled(value: str | None) -> bool:
+    return bool((value or "").strip())
 
 
 @lru_cache

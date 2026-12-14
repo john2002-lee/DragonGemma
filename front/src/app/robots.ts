@@ -79,6 +79,9 @@ export default function robots(): MetadataRoute.Robots {
         //   담기는 것이 많아 이유가 더 무겁다: 누군가 주소를 공개된 곳에 붙이면
         //   보낸 사람이 돈 주고 받은 풀이 전문이 검색 결과에 남는다.
         "/saju/r/",
+        // 포트원 결제창이 돌아오는 자리. 쿼리 없이 열면 "결제 정보가 올바르지 않습니다" 뿐이다.
+        "/saju/pay/",
+        "/talisman/pay/",
       ],
     },
   };

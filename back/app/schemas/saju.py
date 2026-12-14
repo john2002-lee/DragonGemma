@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from app.domain.saju.korean_time import EARLIEST_SUPPORTED, date_key
 from app.domain.saju.places import BIRTH_PLACES, longitude_of
+from app.schemas.payment import PortOneCheckout
 
 Gender = Literal["M", "F"]
 
@@ -343,13 +344,15 @@ class SajuOrderCreated(BaseModel):
     amount: int
     #: 결제 화면이 다시 계산하지 않도록 함께 준다.
     teaser: TeaserOut
+    #: 포트원 결제창을 열 값. `None` 이면 스텁 결제다(화면은 확인 팝업을 띄운다).
+    checkout: PortOneCheckout | None = None
 
 
 class SajuConfirmRequest(BaseModel):
     """`POST /saju/payments/confirm` 요청.
 
-    PG 연동이 없는 동안은 주문번호만 받는다(승인 스텁).
-    TODO(payment): PG 를 붙이면 그 승인에 필요한 값(결제 키·금액)을 여기 더한다.
+    주문번호만 받는다. 주문 id 가 곧 포트원 결제 id 이고, 금액은 서버가 주문에서
+    읽어 포트원 응답과 대조한다 — 클라이언트가 보낸 금액·결제 키를 믿지 않는다.
     """
 
     order_id: str = Field(min_length=1, max_length=40)
@@ -466,6 +469,8 @@ class SajuPaymentConfirmed(BaseModel):
     access_token: str
     #: 저장된 리포트가 이미 있는지(재승인·새로고침). 참이면 폴링 없이 바로 연다.
     ready: bool
+    #: 결제된 금액(원). 화면의 매출 이벤트가 쓴다 — URL·상수에서 꺼내지 않게 서버가 준다.
+    amount: int
 
 
 class SajuPaymentConfig(BaseModel):

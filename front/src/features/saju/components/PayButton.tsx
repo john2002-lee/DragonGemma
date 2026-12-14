@@ -1,10 +1,16 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, bff } from "@/lib/http/browser";
 import { PAYMENT_STUB_NOTICE } from "@/lib/config/payment-mode";
+import {
+  buildPaymentRequest,
+  requestCardPayment,
+  type PortOneCheckout,
+} from "@/lib/payment/portone";
 import { SAJU_EVENT, SAJU_PRODUCT_ID } from "@/shared/analytics/events";
+import { REPORT_PRODUCT_NAME } from "@/shared/legal/product";
 import { NoticeDialog } from "@/shared/ui";
 import type { BirthInput } from "../model/types";
 import { trackSaju } from "../model/analytics";
@@ -12,23 +18,16 @@ import { secondsSince } from "../model/analytics-context";
 import { fromBirthInput } from "../services/wire";
 
 /**
- * 유료 리포트 CTA. **지금은 PG 연동이 없다**(`lib/config/payment-mode`).
+ * 유료 리포트 CTA. 결제 방식은 **서버가 정한다** — 주문 생성 응답의 `checkout`.
  *
- * 누르면 "결제 기능은 아직 미구현 중입니다." 팝업이 뜨고, [확인]을 누르면 결제가 끝난
- * 것으로 보고 이어 간다:
- *
- *   주문 생성(`/api/saju/orders`) → 승인 스텁(`/api/saju/payments/confirm`) →
- *   `/saju/reports/{token}` (리포트 생성·폴링·추가 질문·공유는 원래 흐름 그대로)
+ * - **포트원**(`checkout` 있음): 포트원 결제창(KPN 카드) → 완료 페이지
+ *   `/saju/pay/complete`(`PayCompleteScreen`)가 서버 승인 → `/saju/reports/{token}`
+ * - **스텁**(`checkout` 없음, PG 계약 전): "결제 기능은 아직 미구현 중입니다." 팝업 →
+ *   [확인] → 승인 스텁 → `/saju/reports/{token}`
  *
  * ## 주문을 먼저 만든다
  *
- * 금액과 주문번호는 **서버가 정한다.** PG 를 다시 붙여도 이 순서는 그대로다.
- *
- * TODO(payment): PG 를 붙이면 [확인] 자리에서 PG 결제창을 열고(금액은 주문이 준 값),
- * 성공 페이지에서 승인을 부른 뒤 `/saju/reports/{token}` 으로 보낸다. 그때
- * `SAJU_EVENT.checkoutOpened` · `paymentConfirmed` · `trackRevenue` 도 되살린다 —
- * 결제가 없는 지금 쏘면 가짜 매출이 쌓인다. 토스 구현은 커밋 `c9630a9` 의 이 파일과
- * `PaySuccessScreen` 에 있다.
+ * 금액과 주문번호는 **서버가 정한다.** 주문 id 가 곧 포트원 결제 id 다.
  */
 
 export interface PayButtonProps {
@@ -44,12 +43,18 @@ export interface PayButtonProps {
 interface OrderCreated {
   order_id: string;
   amount: number;
+  checkout: PortOneCheckout | null;
 }
 
 interface PaymentConfirmed {
   access_token: string;
   ready: boolean;
 }
+
+/** 포트원 결제창이 돌아올 자리. */
+const COMPLETE_PATH = "/saju/pay/complete";
+
+type FailureStage = "order" | "checkout" | "confirm";
 
 export function PayButton({ birth, amount, disabled = false }: PayButtonProps) {
   const router = useRouter();
@@ -59,25 +64,48 @@ export function PayButton({ birth, amount, disabled = false }: PayButtonProps) {
   /** 이 화면에서 몇 번째 시도인가. 재시도가 실제로 쓰이는지 본다. */
   const attempts = useRef(0);
   /**
-   * 이미 만든 주문. 확정 단계에서 실패한 뒤 다시 누르면 주문을 새로 만들지 않고 이것을
-   * 다시 확정한다 — 확정은 멱등이라(이미 `paid` 면 같은 토큰) 응답만 잃은 경우에도
-   * 같은 리포트로 간다. 새로 만들면 앞 주문의 리포트는 토큰을 잃은 채 생성된다.
+   * 이미 만든 주문. 다시 누르면 주문을 새로 만들지 않고 이것을 쓴다 — 포트원은 결제되지
+   * 않은 결제 id 로 결제창을 다시 열 수 있고, 스텁 확정은 멱등이다. 새로 만들면 앞 주문이
+   * 응답만 잃은 채 확정된 경우 그 리포트가 토큰을 잃는다.
    */
-  const pendingOrderId = useRef<string | null>(null);
-  /** 키 반복 등으로 [확인]이 두 번 들어와도 한 번만 진행한다. */
+  const pendingOrder = useRef<OrderCreated | null>(null);
+  /** 두 번 눌러도 한 번만 진행한다. */
   const inFlight = useRef(false);
 
-  function handleClick() {
-    setError(null);
-    setDialogOpen(true);
+  // 결제창으로 떠난 뒤 뒤로 가기로 돌아오면 브라우저가 이 페이지를 **얼어붙은 그대로**
+  // (bfcache) 되살린다 — 로딩 중 상태라 버튼이 영영 눌리지 않는다. 그때 풀어 준다.
+  useEffect(() => {
+    function onPageShow(event: PageTransitionEvent) {
+      if (!event.persisted) return;
+      inFlight.current = false;
+      setLoading(false);
+    }
+    window.addEventListener("pageshow", onPageShow);
+    return () => window.removeEventListener("pageshow", onPageShow);
+  }, []);
+
+  function fail(err: unknown, stage: FailureStage, retryIndex: number) {
+    trackSaju(SAJU_EVENT.paymentFailed, {
+      failure_stage: stage,
+      error_code: err instanceof ApiError ? err.code : "checkout_error",
+      http_status: err instanceof ApiError ? err.status : 0,
+      is_duplicate: err instanceof ApiError && err.status === 409,
+      price_krw: amount,
+      retry_index: retryIndex,
+    });
+    setError(
+      err instanceof Error && err.message
+        ? err.message
+        : "리포트를 준비하지 못했습니다. 잠시 후 다시 시도해 주세요.",
+    );
+    setLoading(false);
+    inFlight.current = false;
   }
 
-  const handleDismiss = useCallback(() => setDialogOpen(false), []);
-
-  async function handleConfirm() {
+  async function handleClick() {
     if (inFlight.current) return;
     inFlight.current = true;
-    setDialogOpen(false);
+    setError(null);
     setLoading(true);
 
     const retryIndex = attempts.current;
@@ -90,41 +118,67 @@ export function PayButton({ birth, amount, disabled = false }: PayButtonProps) {
       retry_index: retryIndex,
     });
 
-    // 실패 이벤트가 **어느 칸에서** 났는지 말할 수 있어야 한다.
-    let stage: "order" | "confirm" = "order";
+    let stage: FailureStage = "order";
     try {
-      if (pendingOrderId.current === null) {
-        const order = await bff.post<OrderCreated>("/api/saju/orders", {
+      if (pendingOrder.current === null) {
+        const created = await bff.post<OrderCreated>("/api/saju/orders", {
           birth: fromBirthInput(birth),
         });
-        if (!order) throw new Error("주문을 만들지 못했습니다.");
-        pendingOrderId.current = order.order_id;
+        if (!created) throw new Error("주문을 만들지 못했습니다.");
+        pendingOrder.current = created;
+      }
+      const order = pendingOrder.current;
+
+      if (!order.checkout) {
+        // 스텁 — 팝업의 [확인]이 결제를 대신한다.
+        setLoading(false);
+        inFlight.current = false;
+        setDialogOpen(true);
+        return;
       }
 
-      stage = "confirm";
+      stage = "checkout";
+      trackSaju(SAJU_EVENT.checkoutOpened, {
+        price_krw: order.amount,
+        payment_method: "card",
+        product_id: SAJU_PRODUCT_ID,
+        retry_index: retryIndex,
+      });
+      const result = await requestCardPayment(
+        buildPaymentRequest({
+          checkout: order.checkout,
+          paymentId: order.order_id,
+          orderName: REPORT_PRODUCT_NAME,
+          amount: order.amount,
+          origin: window.location.origin,
+          completePath: COMPLETE_PATH,
+        }),
+      );
+      if (!result.ok) throw new Error(result.message);
+      // 결제창이 완료 페이지로 이동시킨다. 로딩을 풀지 않는다 — 다시 누르지 않게.
+    } catch (err) {
+      fail(err, stage, retryIndex);
+    }
+  }
+
+  const handleDismiss = useCallback(() => setDialogOpen(false), []);
+
+  /** 스텁 모드의 [확인]. */
+  async function handleStubConfirm() {
+    const order = pendingOrder.current;
+    if (inFlight.current || order === null) return;
+    inFlight.current = true;
+    setDialogOpen(false);
+    setLoading(true);
+    try {
       const confirmed = await bff.post<PaymentConfirmed>("/api/saju/payments/confirm", {
-        order_id: pendingOrderId.current,
+        order_id: order.order_id,
       });
       if (!confirmed) throw new Error("주문을 확정하지 못했습니다.");
-
       // `replace` — 뒤로 가기로 이 버튼에 돌아와 같은 주문을 다시 누르지 않게 한다.
       router.replace(`/saju/reports/${encodeURIComponent(confirmed.access_token)}`);
     } catch (err) {
-      trackSaju(SAJU_EVENT.paymentFailed, {
-        failure_stage: stage,
-        error_code: err instanceof ApiError ? err.code : "checkout_error",
-        http_status: err instanceof ApiError ? err.status : 0,
-        is_duplicate: err instanceof ApiError && err.status === 409,
-        price_krw: amount,
-        retry_index: retryIndex,
-      });
-      setError(
-        err instanceof ApiError
-          ? err.message
-          : "리포트를 준비하지 못했습니다. 잠시 후 다시 시도해 주세요.",
-      );
-      setLoading(false);
-      inFlight.current = false;
+      fail(err, "confirm", attempts.current - 1);
     }
   }
 
@@ -136,7 +190,7 @@ export function PayButton({ birth, amount, disabled = false }: PayButtonProps) {
         disabled={loading || disabled}
         className="w-full rounded-pill bg-button-gradient px-6 py-3.5 text-[15px] font-bold text-on-primary shadow-cta transition-opacity disabled:opacity-60"
       >
-        {loading ? "리포트를 준비하는 중…" : `${amount.toLocaleString("ko-KR")}원 결제하고 보기`}
+        {loading ? "결제를 준비하는 중…" : `${amount.toLocaleString("ko-KR")}원 결제하고 보기`}
       </button>
 
       {error && (
@@ -151,7 +205,7 @@ export function PayButton({ birth, amount, disabled = false }: PayButtonProps) {
       <NoticeDialog
         open={dialogOpen}
         message={PAYMENT_STUB_NOTICE}
-        onConfirm={handleConfirm}
+        onConfirm={handleStubConfirm}
         onDismiss={handleDismiss}
       />
     </div>

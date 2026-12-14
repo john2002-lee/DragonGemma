@@ -464,11 +464,11 @@ async def create_saju_order(
 async def confirm_saju_payment(
     payload: SajuConfirmRequest, repo: SajuOrderRepo
 ) -> SajuPaymentConfirmed:
-    """승인(**스텁**) → 접근 토큰 반환. **리포트를 기다리지 않는다.**
+    """결제 확인 → 접근 토큰 반환. **리포트를 기다리지 않는다.**
 
-    PG 연동이 없는 동안은 결제 없이 주문을 `paid` 로 만든다 — 화면이 "결제 기능은
-    아직 미구현 중입니다" 를 띄우고 확인을 받은 뒤에 부른다
-    (`saju_order_service.confirm_payment` 의 `TODO(payment)`).
+    포트원 모드면 포트원에 직접 물어 이 주문의 값으로 결제됐는지 확인한다. 스텁
+    모드면 확인 팝업을 받은 뒤에 불리고 바로 `paid` 로 만든다
+    (`saju_order_service.confirm_payment`).
 
     토큰은 즉시 내려가고 리포트는 뒤에서 만들어 저장된다. `ready` 가 거짓이면 화면이
     `GET /saju/reports/{token}` 을 폴링한다. 같은 요청이 두 번 와도 다시 처리하지 않는다.
