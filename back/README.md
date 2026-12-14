@@ -119,6 +119,19 @@ uv run python -m scripts.migrate_from_sajustock --source-url <옛 DB> --target-u
 6. 스모크: `/health` · 사주 차트 · 결제 설정 · 관리자 운영현황 · 이전한 리포트 링크 하나 열기
 7. 옛 `sajustock-back` 의 `TOSS_SECRET_KEY` 는 주식에 필요 없으므로 되돌리지 않는다.
 
+**실행 기록 (2026-12-14, 전환 완료)** — 위 순서와 다르게 한 점:
+
+- **이전(4)을 배포(2)보다 먼저 했다.** 새 서비스는 min-instances 1 이라 뜨자마자 파기 배치가
+  `batch_runs` 에 쓸 수 있고, 그러면 이전 스크립트가 "대상에 행이 있다" 며 거부한다.
+- **3 을 건너뛰었다.** 옛 프런트·백엔드의 결제가 이미 막혀 있어서 `sajustock-back`(주식
+  서비스)을 재배포할 이유가 없었다.
+- 새 DB 는 **다른 앱(Prisma)과 같이 쓰는 기존 Supabase 프로젝트**다(사용자 결정). 테이블 이름은
+  겹치지 않는다. 주소는 트랜잭션 풀러(6543) + `sslmode=require`.
+- 프런트는 Vercel `saju-stock`(옛 저장소 sajuStock 연결)이 아니라 **새 프로젝트 `dragonjemma`**
+  (이 저장소 `front/`)로 옮겼고, 도메인 `dragongemma.com`·`www.dragongemma.com` 도 그쪽으로
+  옮겼다. `AUTH_URL`·`NEXT_PUBLIC_APP_ORIGIN` = `https://dragongemma.com`.
+- 로컬 `back/.env` 의 옛 공유 DB 주소는 `OLD_DATABASE_URL` 로 남아 있다(앱은 읽지 않는다).
+
 ## 운영
 
 ```bash
