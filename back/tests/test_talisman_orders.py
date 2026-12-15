@@ -333,8 +333,8 @@ class TestCheckoutInOrder:
 
         assert created.checkout is None
 
-    async def test_order_id_is_a_valid_kpn_payment_id(self):
-        """주문 id 가 곧 결제 id 다. KPN 은 영문 대소문자·숫자만 받는다."""
+    async def test_order_id_is_an_alphanumeric_payment_id(self):
+        """주문 id 가 곧 결제 id 다. PG 가 특수문자를 막아도 통과하도록 영문·숫자만 쓴다."""
         created = await create_order("jinheung", FakeRepo())
 
         assert re.fullmatch(r"[A-Za-z0-9]+", created.order_id)

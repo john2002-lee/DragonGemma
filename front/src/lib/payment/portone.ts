@@ -1,5 +1,5 @@
 /**
- * 포트원 V2 결제창(KPN 카드). 사주·부적 결제 버튼과 결제 완료 화면이 함께 쓴다.
+ * 포트원 V2 결제창(KICC 카드). 사주·부적 결제 버튼과 결제 완료 화면이 함께 쓴다.
  *
  * ## 흐름
  *
@@ -29,7 +29,7 @@ export interface PortOneCheckout {
 
 export const PAYMENT_FAILED_FALLBACK = "결제가 완료되지 않았습니다. 다시 시도해 주세요.";
 
-/** 우리가 발급하는 결제 id(= 주문 id, uuid hex)의 모양. KPN 은 영문·숫자만 받는다. */
+/** 우리가 발급하는 결제 id(= 주문 id, uuid hex)의 모양. PG 가 특수문자를 막아도 통과하도록 영문·숫자만 쓴다. */
 const PAYMENT_ID = /^[A-Za-z0-9]{1,64}$/;
 
 export interface PaymentRequestInput {

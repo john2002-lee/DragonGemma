@@ -27,7 +27,7 @@ describe("buildPaymentRequest — 포트원 결제창 요청", () => {
     assert.equal(request.totalAmount, 1000);
   });
 
-  test("원화 카드 결제만 연다(바로오픈·KPN 초기엔 카드 일시불)", () => {
+  test("원화 카드 결제만 연다(KICC 카드 결제)", () => {
     assert.equal(request.currency, "KRW");
     assert.equal(request.payMethod, "CARD");
   });

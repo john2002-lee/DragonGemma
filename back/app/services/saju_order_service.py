@@ -5,7 +5,7 @@
 
 ## 결제는 두 방식이다 (`settings.payment_provider`)
 
-- `portone` — 브라우저가 포트원 결제창(KPN)으로 결제하고, `confirm_payment` 가 포트원에
+- `portone` — 브라우저가 포트원 결제창(KICC)으로 결제하고, `confirm_payment` 가 포트원에
   **직접 물어** 이 주문의 금액·통화·채널로 결제됐는지 확인한 뒤에만 판다
   (`services/payment_verification`). 결제 id 는 주문 id 다.
 - `stub` — PG 계약 전용. 화면의 확인 팝업이 곧 결제 완료이고 바로 `paid` 로 만든다.
