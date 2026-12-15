@@ -27,7 +27,7 @@ import { orderPath } from "../model/checkout";
  *
  * 결제 방식은 **서버가 정한다** — 주문 생성 응답의 `checkout`(사주 `PayButton` 과 같은 규칙).
  *
- * - **포트원**: 포트원 결제창(KPN 카드) → `/talisman/pay/complete`(`TalismanPayComplete`)가
+ * - **포트원**: 포트원 결제창(KICC 카드) → `/talisman/pay/complete`(`TalismanPayComplete`)가
  *   서버 승인 → `/talisman/orders/{token}`
  * - **스텁**(PG 계약 전): "결제 기능은 아직 미구현 중입니다." 팝업 → [확인] → 승인 스텁 →
  *   `/talisman/orders/{token}`

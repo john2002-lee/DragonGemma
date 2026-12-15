@@ -20,7 +20,7 @@ import { fromBirthInput } from "../services/wire";
 /**
  * 유료 리포트 CTA. 결제 방식은 **서버가 정한다** — 주문 생성 응답의 `checkout`.
  *
- * - **포트원**(`checkout` 있음): 포트원 결제창(KPN 카드) → 완료 페이지
+ * - **포트원**(`checkout` 있음): 포트원 결제창(KICC 카드) → 완료 페이지
  *   `/saju/pay/complete`(`PayCompleteScreen`)가 서버 승인 → `/saju/reports/{token}`
  * - **스텁**(`checkout` 없음, PG 계약 전): "결제 기능은 아직 미구현 중입니다." 팝업 →
  *   [확인] → 승인 스텁 → `/saju/reports/{token}`
