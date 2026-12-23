@@ -13,7 +13,7 @@ from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
-from app.domain.saju_retention import expiry_cutoff, retention_cutoffs
+from app.domain.saju_retention import expiry_cutoff, record_expiry_cutoff, retention_cutoffs
 
 NOW = datetime(2026, 9, 21, 12, 0, tzinfo=UTC)
 
@@ -90,3 +90,23 @@ class TestGrandfathering:
         c = self._cutoffs(changed_on=date(2026, 9, 21))
 
         assert c.changed_at == datetime(2026, 9, 20, 15, 0, tzinfo=UTC)
+
+
+class TestRecordExpiryCutoff:
+    """거래 장부는 **5년**이다(전자상거래법 시행령 제6조, KICC 계약 제4조 ②).
+
+    일 수(365×5)로 세면 윤년만큼 하루씩 일찍 지운다. 법이 말하는 것은 해이므로
+    달력으로 센다.
+    """
+
+    def test_cutoff_is_the_same_calendar_day_years_ago(self) -> None:
+        now = datetime(2031, 12, 23, 12, 0, tzinfo=UTC)
+        assert record_expiry_cutoff(now, 5) == datetime(2026, 12, 23, 12, 0, tzinfo=UTC)
+
+    def test_leap_day_falls_back_to_february_28(self) -> None:
+        now = datetime(2028, 2, 29, 9, 30, tzinfo=UTC)
+        assert record_expiry_cutoff(now, 5) == datetime(2023, 2, 28, 9, 30, tzinfo=UTC)
+
+    def test_zero_years_is_refused(self) -> None:
+        with pytest.raises(ValueError):
+            record_expiry_cutoff(NOW, 0)

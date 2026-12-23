@@ -9,7 +9,10 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from app.core import background
+from app.core.config import settings
+from app.repositories.saju_order import PurgeResult
 from app.services import saju_purge_service
+from app.services.saju_purge_service import PurgeOutcome
 
 
 @pytest.fixture(autouse=True)
@@ -42,11 +45,13 @@ class _FakeSession:
 
 
 class _FakeRuns:
-    def __init__(self, calls: list[str]) -> None:
+    def __init__(self, calls: list[str], details: list[str] | None = None) -> None:
         self._calls = calls
+        self._details = details if details is not None else []
 
-    async def record(self, name: str, *, ok: bool, **_: object) -> None:
+    async def record(self, name: str, *, ok: bool, detail: str = "", **_: object) -> None:
         self._calls.append(f"record:{name}:{'ok' if ok else 'fail'}")
+        self._details.append(detail)
 
 
 def _wire(
@@ -55,13 +60,16 @@ def _wire(
     purge,
     *,
     rollback_error: Exception | None = None,
+    details: list[str] | None = None,
 ) -> None:
     monkeypatch.setattr(
         saju_purge_service,
         "AsyncSessionLocal",
         lambda: _FakeSession(calls, rollback_error=rollback_error),
     )
-    monkeypatch.setattr(saju_purge_service, "BatchRunRepository", lambda _s: _FakeRuns(calls))
+    monkeypatch.setattr(
+        saju_purge_service, "BatchRunRepository", lambda _s: _FakeRuns(calls, details)
+    )
     monkeypatch.setattr(saju_purge_service, "SajuOrderRepository", lambda _s: object())
     monkeypatch.setattr(saju_purge_service, "purge_expired", purge)
 
@@ -126,13 +134,49 @@ async def test_successful_purge_is_recorded_without_rollback(
 ) -> None:
     calls: list[str] = []
 
-    async def ok_purge(_repo: object) -> int:
-        return 3
+    details: list[str] = []
+    outcome = PurgeOutcome(archived=2, deleted=3, records_expired=1)
 
-    _wire(monkeypatch, calls, ok_purge)
+    async def ok_purge(_repo: object) -> PurgeOutcome:
+        return outcome
 
-    assert await saju_purge_service._purge_in_new_session() == 3
+    _wire(monkeypatch, calls, ok_purge, details=details)
+
+    assert await saju_purge_service._purge_in_new_session() == outcome
     assert calls == [f"record:{saju_purge_service.BATCH}:ok"]
+    # 관리자 화면이 "장부로 옮겼는가" 에도 답해야 한다 — 숫자가 유일한 증거다.
+    assert details == [
+        f"보관 {settings.saju_order_retention_days}일 · 장부 이관 2건 · 장부 만료 1건"
+    ]
+
+
+class _FakeOrderRepo:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, object]] = []
+
+    async def delete_expired(self, cutoffs: object) -> PurgeResult:
+        self.calls.append(("delete_expired", cutoffs))
+        return PurgeResult(archived=2, deleted=3)
+
+    async def delete_expired_records(self, cutoff: datetime) -> int:
+        self.calls.append(("delete_expired_records", cutoff))
+        return 1
+
+
+async def test_purge_archives_orders_then_expires_old_records() -> None:
+    """주문은 7일, 장부는 5년. 두 경계를 한 배치가 함께 지킨다."""
+    repo = _FakeOrderRepo()
+    now = datetime(2031, 12, 23, 12, 0, tzinfo=UTC)
+
+    outcome = await saju_purge_service.purge_expired(repo, now=now)  # type: ignore[arg-type]
+
+    assert outcome == PurgeOutcome(archived=2, deleted=3, records_expired=1)
+    # 장부 만료가 먼저다. 그쪽이 실패하면 아무것도 커밋되지 않은 채 재시도되고,
+    # 이미 커밋된 주문 파기의 숫자가 실패 기록에 묻히지 않는다.
+    assert [name for name, _ in repo.calls] == ["delete_expired_records", "delete_expired"]
+    assert repo.calls[0][1] == datetime(
+        2031 - settings.transaction_record_retention_years, 12, 23, 12, 0, tzinfo=UTC
+    )
 
 
 # ── 스케줄러 (`core/background.py`) — 파기 배치가 기대는 유일한 예약 장치 ──────

@@ -110,12 +110,16 @@ async def repo(nextauth_tables, db_session) -> AdminRepository:
 # ── 자물쇠 ────────────────────────────────────────────────────────────────
 
 
-async def test_admin_is_closed_when_the_key_is_missing(client: AsyncClient) -> None:
+async def test_admin_is_closed_when_the_key_is_missing(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """**키가 없으면 열리는 게 아니라 닫힌다** — AI 판단 자물쇠와 정반대다.
 
     그쪽은 미설정이면 통과시킨다(로컬 개발이 키 없이 돌아야 하고, 잃는 것이 토큰뿐이다).
     여기서 같은 선택을 하면 설정을 빠뜨린 서버가 **권한 부여 API 를 공개**하게 된다.
     """
+    # `.env` 에 ADMIN_API_KEY 가 있는 개발 PC 에서도 "미설정" 을 재현한다.
+    monkeypatch.setattr(settings, "admin_api_key", None)
     response = await client.get("/api/v1/admin/ops")
 
     assert response.status_code == 503

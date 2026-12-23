@@ -11,13 +11,17 @@
 
 그래서 **결제 경로만** 저장한다. 무료 경로는 그대로 아무것도 남기지 않는다.
 
-## 보관 기간
+## 보관 기간 — 둘이다
 
-`created_at` 으로부터 30일. 지우는 일은 별도 정리 작업이 하며, 이 모듈은 언제
-지워도 되는지를 판단할 수 있게 시각만 남긴다. 원본 SajuService 의 보관 정책과 같다.
+- **주문·리포트·추가 질문**: `created_at` 으로부터 `saju_order_retention_days`(7일).
+  생년월일시와 리포트 본문을 들고 있어 짧게 둔다. 지우는 일은 `saju_purge_service` 다.
+- **거래 장부**(`SajuOrderRecordRow`): 5년. 위 주문을 지우기 직전에 같은 트랜잭션에서
+  거래 사실만 옮겨 둔다. 개인정보는 없다.
 """
 
-from sqlalchemy import ForeignKey, Index, Integer, String, Text
+from datetime import datetime
+
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -62,6 +66,10 @@ class SajuOrderRow(TimestampMixin, Base):
     #: 토스 confirm 재시도를 안전하게 만드는 키. 주문에서 파생돼 재시도해도 같다.
     idempotency_key: Mapped[str] = mapped_column(String(64), unique=True)
     payment_key: Mapped[str | None] = mapped_column(String(200), unique=True, nullable=True)
+    #: 결제가 확인된 시각. 거래 장부로 옮겨지는 증빙이다. `updated_at` 으로 대신하지
+    #: 않는다 — 공유 링크를 만들 때도 움직인다. 이 칸이 생기기 전(2026-12) 주문은 널이고,
+    #: 그 시각은 포트원 결제 기록에 있다.
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     #: **평문 토큰은 저장하지 않는다.** 조회 색인으로만 쓰는 해시다.
     #: 평문은 언제든 `derive_access_token(order_id)` 로 다시 만들 수 있으므로
@@ -186,3 +194,64 @@ class SajuReportRow(TimestampMixin, Base):
 
     def __repr__(self) -> str:  # pragma: no cover - 디버깅용
         return f"<SajuReportRow order={self.order_id} {self.source}>"
+
+
+class SajuOrderRecordRow(TimestampMixin, Base):
+    """사주 주문의 거래 장부 한 줄. **주문이 지워진 뒤에도 5년 남는다.**
+
+    ## 왜 따로 있나
+
+    주문 행은 생년월일시와 리포트를 들고 있어 7일 뒤 통째로 지운다. 그런데 결제는
+    지워지면 안 되는 사실이다.
+    - KICC 이지페이 계약 제4조 ②: 거래 증빙(상품제공내역 등)을 5년 보관하고, ③에 따라
+      요청받으면 3영업일 안에 낸다.
+    - 전자상거래법 시행령 제6조: 대금 결제·재화 공급 기록을 5년 보관한다.
+    - 차지백·"본인 미사용" 분쟁(계약 제9조)에서 증빙을 못 내면 정산금에서 차감된다.
+
+    그래서 `saju_purge_service` 가 주문을 지우기 직전, **같은 트랜잭션에서** 만료된 주문의
+    거래 사실만 여기로 옮기고, 여기 기록이 있는 주문만 지운다
+    (`SajuOrderRepository.delete_expired`). `pending` 도 옮긴다 — 서버가 결제를 확인하지
+    못한 주문이 "결제했는데 못 받았다" 분쟁의 증빙이다.
+
+    ## 상태는 옮긴 시점의 값이다
+
+    나중에 포트원·KICC 콘솔에서 환불하거나 취소해도 여기 `status` 는 바뀌지 않는다.
+    환불·취소 기록(청약철회 기록)은 PG 쪽에 있다 — 분쟁 때는 `order_id` 로 함께 본다.
+
+    ## 개인정보를 넣지 않는다
+
+    생년월일·무료 요약·리포트 본문·질문·접근 토큰 해시는 여기 없다. 칼럼을 늘리려면
+    `tests/test_saju_order_record_model.py` 의 허용 목록을 함께 고쳐야 한다 — 그 자리에서
+    "이게 개인정보인가" 를 따지라는 뜻이다.
+
+    `saju_orders` 를 가리키는 FK 도 두지 않는다. 주문이 사라진 뒤에 남는 것이 목적이다.
+    """
+
+    __tablename__ = "saju_order_records"
+    #: 5년 만료 배치가 `ordered_at` 으로 고른다.
+    __table_args__ = (Index("ix_saju_order_records_ordered_at", "ordered_at"),)
+
+    #: 주문 id 이자 포트원 결제 id. 분쟁 때 PG 기록과 맞춰 보는 열쇠다.
+    order_id: Mapped[str] = mapped_column(String(40), primary_key=True)
+
+    amount: Mapped[int] = mapped_column(Integer)
+    currency: Mapped[str] = mapped_column(String(8))
+    #: 옮길 때의 주문 상태 — pending | paid | needs_attention
+    status: Mapped[str] = mapped_column(String(24))
+    attention_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    payment_key: Mapped[str | None] = mapped_column(String(200), nullable=True)
+
+    #: 주문 생성 시각(`saju_orders.created_at`). 5년은 여기서부터 센다.
+    ordered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    #: 리포트가 만들어진 시각 — "상품을 제공했다" 는 증빙. 널이면 제공하지 못했다.
+    report_delivered_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    #: llm | fallback
+    report_source: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    #: 소모된 추가 질문 수(답함·거절). 우리 쪽 실패(`failed`)는 제공이 아니라 세지 않는다.
+    follow_ups_spent: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+
+    def __repr__(self) -> str:  # pragma: no cover - 디버깅용
+        return f"<SajuOrderRecordRow {self.order_id} {self.status}>"

@@ -24,6 +24,13 @@ N일 후 파기합니다" 라고 적고 있었는데 **지우는 코드가 저�
 그 약속을 지키게 한다. 티저 화면마다 불리므로 트래픽이 있는 한 하루 한 번은 돈다.
 트래픽이 아주 없으면 늦어지는데, 그때는 지울 것도 늘지 않으므로 위험이 같이 줄어든다.
 
+## 지우기 전에 거래 장부로 옮긴다
+
+만료된 주문은 지우기 직전 **같은 트랜잭션에서** 거래 사실만 `saju_order_records` 로
+옮기고, 장부에 남은 주문만 지운다(`SajuOrderRepository.delete_expired`). 생년월일과
+리포트는 7일 뒤 사라지고, 결제·제공 기록은 5년 남는다 — KICC 이지페이 계약 제4조 ②와
+전자상거래법 시행령 제6조가 요구한다. 같은 배치가 5년 지난 장부도 지운다.
+
 ## 기록을 남긴다
 
 `batch_runs` 에 남겨 관리자 화면이 "정말 돌고 있나" 에 답할 수 있게 한다. 파기는
@@ -32,12 +39,13 @@ N일 후 파기합니다" 라고 적고 있었는데 **지우는 코드가 저�
 """
 
 import logging
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from app.core.background import retry_after, schedule_once
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal
-from app.domain.saju_retention import retention_cutoffs
+from app.domain.saju_retention import record_expiry_cutoff, retention_cutoffs
 from app.repositories.batch_run import BatchRunRepository
 from app.repositories.saju_order import SajuOrderRepository
 
@@ -56,31 +64,59 @@ _MIN_INTERVAL = timedelta(days=1)
 _RETRY_AFTER_FAILURE = timedelta(minutes=30)
 
 
-async def purge_expired(repo: SajuOrderRepository, *, now: datetime | None = None) -> int:
-    """만료된 주문을 지우고 지운 수를 돌려준다.
+@dataclass(frozen=True)
+class PurgeOutcome:
+    """파기 배치 한 번의 결과. 관리자 화면의 실행 기록이 이 숫자를 그대로 보여 준다."""
+
+    #: 거래 장부로 새로 옮긴 주문 수
+    archived: int
+    #: 지운 주문 수
+    deleted: int
+    #: 5년이 지나 지운 거래 장부 수
+    records_expired: int
+
+
+async def purge_expired(repo: SajuOrderRepository, *, now: datetime | None = None) -> PurgeOutcome:
+    """5년 지난 장부를 지우고, 만료된 주문을 장부로 옮긴 뒤 지운다.
+
+    두 단계는 각자 commit 한다. **장부 만료를 먼저 한다** — 그쪽이 실패하면 아무것도
+    커밋되지 않은 채 실패로 기록되고 30분 뒤 다시 돈다. 순서가 반대면 이미 커밋된 주문
+    파기의 숫자가 실패 기록(`applied=0`)에 묻혀 관리자 화면에서 사라진다.
+    방금 옮긴 장부는 5년 경계에 걸리지 않으므로 순서가 결과를 바꾸지 않는다.
 
     `now` 를 받는 것은 시험을 위해서다 — 시계를 인자로 받지 않으면 경계 동작을
     확인하려고 며칠을 기다려야 한다.
     """
+    moment = now or datetime.now(UTC)
     cutoffs = retention_cutoffs(
-        now or datetime.now(UTC),
+        moment,
         retention_days=settings.saju_order_retention_days,
         legacy_retention_days=settings.saju_order_retention_days_legacy,
         changed_on=settings.saju_retention_changed_on,
     )
-    deleted = await repo.delete_expired(cutoffs)
-    if deleted:
+    records_expired = await repo.delete_expired_records(
+        record_expiry_cutoff(moment, settings.transaction_record_retention_years)
+    )
+    purged = await repo.delete_expired(cutoffs)
+    outcome = PurgeOutcome(
+        archived=purged.archived, deleted=purged.deleted, records_expired=records_expired
+    )
+    if outcome.deleted or outcome.records_expired:
         logger.info(
-            "사주 주문 %d건을 파기했습니다 (신규 %d일 · %s 이전 주문은 %d일)",
-            deleted,
+            "사주 주문 %d건을 파기했습니다(장부 이관 %d건 · 신규 %d일 · %s 이전 주문은 %d일). "
+            "%d년 지난 거래 장부 %d건을 지웠습니다",
+            outcome.deleted,
+            outcome.archived,
             settings.saju_order_retention_days,
             settings.saju_retention_changed_on,
             settings.saju_order_retention_days_legacy,
+            settings.transaction_record_retention_years,
+            outcome.records_expired,
         )
-    return deleted
+    return outcome
 
 
-async def _purge_in_new_session() -> int:
+async def _purge_in_new_session() -> PurgeOutcome:
     """요청 세션은 응답과 함께 닫히므로 배경 작업은 자기 세션을 연다.
 
     **예약된 경로는 항상 기록한다.** 지운 것이 0건이어도 남긴다 — 여기서는 0 이
@@ -89,7 +125,7 @@ async def _purge_in_new_session() -> int:
     async with AsyncSessionLocal() as session:
         runs = BatchRunRepository(session)
         try:
-            deleted = await purge_expired(SajuOrderRepository(session))
+            outcome = await purge_expired(SajuOrderRepository(session))
         except Exception as exc:
             logger.exception("사주 주문 파기에 실패했습니다")
             # 재시도부터 잡는다 — 메모리만 건드려 실패할 수 없고, 아래 정리가 무엇으로
@@ -107,10 +143,13 @@ async def _purge_in_new_session() -> int:
         await _record(
             runs,
             ok=True,
-            applied=deleted,
-            detail=f"보관 {settings.saju_order_retention_days}일",
+            applied=outcome.deleted,
+            detail=(
+                f"보관 {settings.saju_order_retention_days}일 · "
+                f"장부 이관 {outcome.archived}건 · 장부 만료 {outcome.records_expired}건"
+            ),
         )
-        return deleted
+        return outcome
 
 
 async def _record(runs: BatchRunRepository, *, ok: bool, applied: int, detail: str) -> None:

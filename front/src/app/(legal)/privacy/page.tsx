@@ -5,6 +5,13 @@ import { RETENTION_DAYS, SHARE_RETENTION_DAYS, SUPPORT_EMAIL } from "@/lib/confi
 import { BusinessInfoTable } from "../_components/BusinessInfoTable";
 import { DocHeading, Section } from "../_components/Section";
 
+/** 거래 기록 보관 기간(년). 백엔드 `transaction_record_retention_years` 와 같다 — 법정 최소라 내려가지 않는다. */
+const TRANSACTION_RECORD_YEARS = 5;
+
+/** 거래 기록에 남는 항목. 백엔드 `SajuOrderRecordRow` 컬럼과 맞춘다 — 컬럼을 바꾸면 여기도 고친다. */
+const TRANSACTION_RECORD_ITEMS =
+  "주문 번호, 금액·통화, 결제 상태와 결제 확인이 필요했던 경우 그 사유, 결제 식별자, 주문·결제·리포트 제공 시각, 리포트 생성 방식, 이용한 추가 질문 수";
+
 /**
  * 개인정보처리방침.
  *
@@ -50,6 +57,12 @@ import { DocHeading, Section } from "../_components/Section";
  *    있었으므로, 그 사실이 다시 어긋나지 않게 여기 적어 둔다.
  *    화면과 이 문서가 같은 숫자를 말하도록 `RETENTION_DAYS` 를 렌더한다 —
  *    하드코딩한 숫자면 백엔드 설정이 바뀔 때 이 문서만 조용히 뒤처진다.
+ *  - **거래 기록 5년** — 같은 배치가 주문을 지우기 직전 거래 사실만
+ *    `models/saju_order.SajuOrderRecordRow`(`saju_order_records`)로 옮긴다. 칼럼은
+ *    주문 번호·금액·통화·상태·결제 식별자·주문/결제/리포트 생성 시각·리포트 종류·소모된
+ *    추가 질문 수뿐이고, 생년월일시·본문·질문은 없다(`tests/test_saju_order_record_model.py`
+ *    가 지킨다). 5년이 지나면 같은 배치가 지운다(`transaction_record_retention_years`,
+ *    5 미만으로 내릴 수 없다). 전자상거래법 시행령 제6조, KICC 이지페이 계약 제4조 ②.
  *  - **AI 제공사에 무엇을 보내는가** — `domain/saju/report_prompt.build_prompt` 는
  *    **계산이 끝난 값만** 보낸다(사주 여덟 글자·오행·십신·강약·대운/세운).
  *    생년월일시·성별·출생지 원문은 프롬프트에 들어가지 않는다. 반면 추가 질문의
@@ -61,8 +74,8 @@ import { DocHeading, Section } from "../_components/Section";
  *    범위까지 좁히고, 대운의 순행·역행은 태어난 해의 천간과 성별로 결정된다
  *    (`domain/saju/luck.py`). 그래서 이 데이터를 결합에 의해 개인을 알아볼 수 있는
  *    정보로 보아 취급한다 — 4항이 그것을 밝힌다.
- *  - **결제** — 토스페이먼츠(`integrations/payment/toss.py`). 카드 정보는 서비스가
- *    받지 않는다.
+ *  - **결제** — 포트원 경유 KICC(`integrations/payment/portone.py`). 카드 정보는
+ *    서비스가 받지 않는다.
  *
  * 사업자 정보와 문의처는 **지어내지 않고** 임시값임을 표시한 채 둔다
  * (`shared/legal/business.ts`).
@@ -126,7 +139,10 @@ export default function PrivacyPolicyPage() {
         <p>
           구매 후 리포트 주소를 저장해 두시면 다시 보실 수 있도록 보관하며, 주문
           생성일로부터 <strong className="font-semibold text-ink">{RETENTION_DAYS}일</strong>{" "}
-          후 파기합니다.
+          후 파기합니다. 다만 거래 기록({TRANSACTION_RECORD_ITEMS})은 결제를 마치지 않은
+          주문까지 포함해 아래 3항에 따라{" "}
+          <strong className="font-semibold text-ink">{TRANSACTION_RECORD_YEARS}년</strong>간
+          보관하며, 여기에는 생년월일시·리포트 본문·질문 내용이 포함되지 않습니다.
         </p>
         <p>
           구매하신 리포트 화면에서{" "}
@@ -154,8 +170,8 @@ export default function PrivacyPolicyPage() {
         </p>
         <p>
           이름·연락처·생년월일 등 개인을 알아볼 수 있는 정보를 받지 않습니다. 주문 정보
-          (주문 번호, 고른 부적, 금액, 결제 상태, 결제 식별자)만 저장하며, 결제 대조와 아래
-          3항의 법령상 거래 기록 보존을 위해 보관합니다.
+          (주문 번호, 고른 부적, 금액, 결제 상태, 결제 식별자)만 저장하며, 결제 대조와
+          거래 기록 보존을 위해 보관합니다. 보관 기간은 아래 3항과 같습니다.
         </p>
 
         <p className="pt-2">
@@ -196,7 +212,7 @@ export default function PrivacyPolicyPage() {
 
         <p className="pt-2">
           결제수단 정보(카드번호 등)는 서비스가 직접 수집·저장하지 않으며,
-          포트원(PortOne)을 통해 연결된 결제대행사(PG)가 처리합니다.
+          포트원(PortOne)을 통해 결제대행사 한국정보통신(KICC)이 처리합니다.
         </p>
       </Section>
 
@@ -227,9 +243,19 @@ export default function PrivacyPolicyPage() {
           경과하면 열람이 차단되며 파기합니다.
         </p>
         <p>
-          다만 관련 법령(전자상거래 등에서의 소비자보호에 관한 법률, 전자금융거래법 등)에서
-          별도의 보존 기간을 정하는 거래·결제 기록이 있는 경우, 해당 법령이 정한 기간
-          동안은 그 범위 내에서 보존할 수 있습니다.
+          다만 「전자상거래 등에서의 소비자보호에 관한 법률」에 따라 대금 결제 및 재화 등의
+          공급에 관한 기록은{" "}
+          <strong className="font-semibold text-ink">{TRANSACTION_RECORD_YEARS}년</strong>간
+          보존합니다. 사주 리포트 주문은 위 기간이 지나 주문을 파기할 때 거래 기록(
+          {TRANSACTION_RECORD_ITEMS})만 따로 남기고, 주문 생성일로부터{" "}
+          {TRANSACTION_RECORD_YEARS}년이 지나면 지체없이 파기합니다. 결제를 마치지 않은 주문도
+          같은 방식으로 남깁니다. 생년월일시·리포트 본문·질문 내용은 이 기록에 포함되지
+          않습니다.
+        </p>
+        <p>
+          부적 주문 정보(주문 번호, 고른 부적, 금액, 결제 상태, 결제 식별자)는 개인을 알아볼 수
+          있는 정보를 담고 있지 않아 결제 대조와 거래 증빙을 위해 별도 파기 기한 없이
+          보관합니다.
         </p>
         <p>
           접속 기록과 서비스 이용 기록은 통계에 필요한 기간 동안 보관하며, 분석 도구에
@@ -259,10 +285,12 @@ export default function PrivacyPolicyPage() {
             이용하시는 경우, 위 계산 결과와 함께 직접 입력하신 질문 내용도 별도의 비식별
             처리 없이 그대로 전달됩니다.
           </li>
-          {/* PG 계약이 확정되면(포트원 경유 KCP·나이스·스마트로·KICC·웰컴 중) 그 회사명을
-              여기 적는다 — 처리위탁은 수탁자를 특정해야 한다. 2026-12-02 토스에서 전환 중. */}
+          {/* 처리위탁은 수탁자를 특정해야 한다. PG 는 KICC(이지페이) — 2026-12-23 계약.
+              PG 를 바꾸면 이 줄과 약관 제5조를 함께 고친다. */}
           <li>
-            <strong className="font-semibold text-ink">포트원(PortOne) 및 결제대행사(PG)</strong>{" "}
+            <strong className="font-semibold text-ink">
+              포트원(PortOne) 및 한국정보통신 주식회사(KICC)
+            </strong>{" "}
             — 결제 요청·승인 및 처리를 위해 결제 정보를 전달·처리합니다.
           </li>
           <li>

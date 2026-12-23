@@ -136,6 +136,13 @@ class Settings(BaseSettings):
     #: 보관 기간이 바뀐 날(KST). 이 앞뒤로 적용할 약속이 갈린다.
     saju_retention_changed_on: date = date(2026, 9, 21)
 
+    #: 사주 주문 거래 장부(`saju_order_records`)의 보관 기간(년).
+    #:
+    #: 전자상거래법 시행령 제6조와 KICC 이지페이 계약 제4조 ②가 5년을 요구한다 —
+    #: **줄이면 법과 계약을 어긴다.** 개인정보처리방침도 이 숫자를 말한다.
+    #: 만료 삭제는 `saju_purge_service` 가 주문 파기와 같은 배치에서 한다.
+    transaction_record_retention_years: int = Field(default=5, ge=5)
+
     #: 결과 공유 링크의 보관 기간(일).
     #:
     #: 위 `saju_order_retention_days` 와 **값이 같지만 묶여 있지 않다.** 그쪽은 돈을

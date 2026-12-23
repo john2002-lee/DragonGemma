@@ -66,6 +66,21 @@ def expiry_cutoff(now: datetime, retention_days: int) -> datetime:
     return _cutoff(now, retention_days)
 
 
+def record_expiry_cutoff(now: datetime, years: int) -> datetime:
+    """이 시각보다 **앞서** 생긴 주문의 거래 장부가 만료 대상이다.
+
+    법(전자상거래법 시행령 제6조)과 계약(KICC 제4조 ②)이 말하는 단위는 **해**다.
+    365×N 일로 세면 윤년만큼 일찍 지운다. 그래서 달력으로 센다 — 2월 29일은 그 해에
+    없으면 2월 28일로 내린다(하루 일찍이 아니라 하루 늦게 지우는 쪽이 안전하다).
+    """
+    if years < 1:
+        raise ValueError(f"장부 보관 기간은 1년 이상이어야 합니다: {years}")
+    try:
+        return now.replace(year=now.year - years)
+    except ValueError:  # 2월 29일 → 대상 해가 평년
+        return now.replace(year=now.year - years, day=28)
+
+
 def retention_cutoffs(
     now: datetime,
     *,
