@@ -1,6 +1,6 @@
 # transaction-records context
 
-Last Updated: 2026-12-23 (deployed; prod schema verified; waiting for first purge run on new code)
+Last Updated: 2026-12-23 (DONE — first purge on new code verified in production)
 
 ## Why
 KICC 이지페이 계약(2026-12-23) 제4조 ②: 거래 증빙 5년 보관, ③: 요청 시 3영업일 내 제출.
@@ -52,7 +52,13 @@ KICC 이지페이 계약(2026-12-23) 제4조 ②: 거래 증빙 5년 보관, ③
 - Production DB = Supabase project **사주** `tgfzcjyvbvpapihaghxt` (ap-northeast-1), confirmed by user screenshot. Free plan: no backups.
 - Migration is additive only (new table + nullable column).
 
-## Next
-1. ~~CI + prod schema check~~ done 2026-12-23: alembic 0002, table (0 rows), paid_at timestamptz, index present. Last purge on old code: 2026-12-21 "보관 7일".
-2. After the next daily purge (triggered by GET /saju/payment/config): check `batch_runs.detail`.
-3. Then move this folder to dev/archive (or delete) per dev-docs convention.
+## Production verification (2026-12-23, read-only)
+- User test order `0d027763`: paid, `paid_at` stamped 14:01:31 UTC, report `llm`, 3 follow-ups.
+- First purge on new code (13:59:03 UTC): archived 5 orders (all ordered 12-14..12-15, before the 12-16 13:59 cutoff); 12-18+ orders untouched.
+- Records match source (amount, currency, status, times, report_source llm/fallback, follow_ups_spent 0/3/0/0/1); 0 records still in saju_orders; 0 orphan reports/follow-ups.
+- Revision 00011 logs: no ERROR; only 409 `saju_report_generating` while the report was being generated (normal polling).
+- Known, accepted: pre-deploy orders have `paid_at` null in records (no backfill; PortOne has the time); two 12-14 records have no payment_key (source rows had none); all records so far are KICC test payments — decide on cleanup when switching to the live channel (otherwise auto-expire after 5 years).
+- 12-21 live-test pending order `0bde14f8` will be archived as `pending` around 12-28.
+
+## Status
+Complete. No open tasks.
