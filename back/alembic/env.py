@@ -22,6 +22,7 @@ from app.models.batch_run import BatchRun  # noqa: F401
 from app.models.llm_usage_day import LlmUsageDay  # noqa: F401
 from app.models.saju_order import (  # noqa: F401
     SajuFollowUpRow,
+    SajuOrderRecordRow,
     SajuOrderRow,
     SajuReportRow,
 )

@@ -4,12 +4,33 @@ import hashlib
 import hmac
 import secrets
 import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime
 
-from sqlalchemy import and_, delete, func, or_, select
+from sqlalchemy import and_, delete, exists, func, literal_column, or_, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.saju_retention import RetentionCutoffs
-from app.models.saju_order import SajuFollowUpRow, SajuOrderRow, SajuReportRow
+from app.models.saju_order import (
+    SajuFollowUpRow,
+    SajuOrderRecordRow,
+    SajuOrderRow,
+    SajuReportRow,
+)
+
+#: 소모된 추가 질문 — 답했거나 거절했다. 우리 쪽 실패(`failed`)와 예약(`pending`)은 빼고 센다.
+_SPENT_FOLLOW_UP_STATUSES = ("answered", "refused")
+
+
+@dataclass(frozen=True)
+class PurgeResult:
+    """만료 파기 한 번의 결과."""
+
+    #: 거래 장부에 새로 옮긴 주문 수
+    archived: int
+    #: 지운 주문 수(장부로 옮긴 것 포함)
+    deleted: int
 
 
 def new_order_id() -> str:
@@ -117,6 +138,8 @@ class SajuOrderRepository:
         row.status = "paid"
         row.payment_key = payment_key
         row.attention_reason = None
+        # 거래 장부의 결제 시각. 사람이 상태를 손봐 다시 paid 로 만들어도 처음 값을 지킨다.
+        row.paid_at = row.paid_at or datetime.now(UTC)
         await self._db.commit()
         await self._db.refresh(row)
         return row
@@ -294,17 +317,104 @@ class SajuOrderRepository:
         row.status = "failed"
         await self._db.commit()
 
-    async def delete_expired(self, cutoffs: RetentionCutoffs) -> int:
-        """이 시각보다 앞서 만들어진 주문을 지우고, 지운 수를 돌려준다.
+    async def delete_expired(self, cutoffs: RetentionCutoffs) -> PurgeResult:
+        """만료된 주문의 거래 사실을 장부로 옮기고, 주문을 지운다. **한 트랜잭션이다.**
 
-        **리포트와 추가 질문은 따로 지우지 않는다.** 두 테이블의 `order_id` 가
-        DB 레벨 `ON DELETE CASCADE` 라 같은 문장에서 함께 사라진다
-        (`a7f3d92c4e18`·`c5e81a37f2b9` 마이그레이션). ORM 캐스케이드에 기대면
-        안 된다 — 여기는 행을 메모리로 읽지 않는 일괄 삭제라 그쪽은 돌지 않는다.
+        만료된 주문은 상태와 관계없이 **전부** 옮긴다. `pending` 도 옮기는 이유는
+        "결제했는데 아무것도 못 받았다" 는 분쟁에서, 서버가 결제를 확인하지 못한 주문이
+        바로 그 증빙이기 때문이다. 장부에는 개인정보가 없어 남겨도 잃을 것이 없다.
 
-        지운 수를 세는 이유는 관리자 화면이 "정말 지워지고 있나" 에 답해야
-        하기 때문이다. 파기는 안 돌아도 화면이 멀쩡한 종류라 숫자가 유일한 증거다.
+        **지우는 것은 장부에 기록이 있는 주문뿐이다.** 옮기기와 지우기는 서로 다른
+        문장이라 READ COMMITTED 에서 각자 스냅샷을 본다. 그 사이에 결제 확인이 끼어들어도
+        Postgres 가 지우기의 WHERE 를 다시 확인하므로, 기록 없는 주문은 이번에 지워지지
+        않고 다음 배치에서 옮겨진다. 옮기기가 실패하면 commit 전이라 지우기도 없다.
+
+        이미 장부에 있는 주문은 건너뛴다(`ON CONFLICT DO NOTHING`). 먼저 남은 기록이
+        원본이고, 배치가 몇 번 돌아도 결과가 같아야 한다.
+
+        **리포트와 추가 질문은 따로 지우지 않는다.** 두 테이블의 `order_id` 가 DB 레벨
+        `ON DELETE CASCADE` 라 같은 문장에서 함께 사라진다(`0001_baseline`). ORM
+        캐스케이드에 기대면 안 된다 — 행을 메모리로 읽지 않는 일괄 삭제라 그쪽은 돌지 않는다.
+
+        수를 세는 이유는 관리자 화면이 "정말 지워지고 옮겨지고 있나" 에 답해야 하기
+        때문이다. 파기는 안 돌아도 화면이 멀쩡한 종류라 숫자가 유일한 증거다.
         """
-        result = await self._db.execute(delete(SajuOrderRow).where(_expired(cutoffs)))
+        archived = await self._archive_expired(cutoffs)
+        recorded = exists().where(SajuOrderRecordRow.order_id == SajuOrderRow.id)
+        result = await self._db.execute(
+            delete(SajuOrderRow).where(_expired(cutoffs), recorded)
+        )
+        await self._db.commit()
+        return PurgeResult(archived=archived, deleted=result.rowcount or 0)
+
+    async def _archive_expired(self, cutoffs: RetentionCutoffs) -> int:
+        """만료된 주문을 `saju_order_records` 로 INSERT … SELECT 한다. commit 하지 않는다.
+
+        리포트는 LEFT JOIN(없을 수 있다 — 그것도 증빙이다), 추가 질문 수는 서브쿼리다.
+        행을 메모리로 읽지 않으므로 만료 주문이 많아도 질의 한 번이다.
+        """
+        spent = (
+            select(func.count())
+            .where(
+                SajuFollowUpRow.order_id == SajuOrderRow.id,
+                SajuFollowUpRow.status.in_(_SPENT_FOLLOW_UP_STATUSES),
+            )
+            .correlate(SajuOrderRow)
+            .scalar_subquery()
+        )
+        source = (
+            select(
+                SajuOrderRow.id,
+                SajuOrderRow.amount,
+                SajuOrderRow.currency,
+                SajuOrderRow.status,
+                SajuOrderRow.attention_reason,
+                SajuOrderRow.payment_key,
+                SajuOrderRow.created_at,
+                SajuOrderRow.paid_at,
+                SajuReportRow.created_at,
+                SajuReportRow.source,
+                spent,
+                literal_column("now()"),
+                literal_column("now()"),
+            )
+            .select_from(SajuOrderRow)
+            .outerjoin(SajuReportRow, SajuReportRow.order_id == SajuOrderRow.id)
+            .where(_expired(cutoffs))
+        )
+        stmt = (
+            insert(SajuOrderRecordRow)
+            .from_select(
+                [
+                    "order_id",
+                    "amount",
+                    "currency",
+                    "status",
+                    "attention_reason",
+                    "payment_key",
+                    "ordered_at",
+                    "paid_at",
+                    "report_delivered_at",
+                    "report_source",
+                    "follow_ups_spent",
+                    "created_at",
+                    "updated_at",
+                ],
+                source,
+            )
+            .on_conflict_do_nothing(index_elements=["order_id"])
+        )
+        result = await self._db.execute(stmt)
+        return result.rowcount or 0
+
+    async def delete_expired_records(self, cutoff: datetime) -> int:
+        """`ordered_at` 이 이 시각보다 앞선 거래 장부를 지우고 지운 수를 돌려준다.
+
+        경계(`record_expiry_cutoff`)는 서비스가 계산한다. 주문 파기와 같은 규칙으로
+        경계값은 포함하지 않는다.
+        """
+        result = await self._db.execute(
+            delete(SajuOrderRecordRow).where(SajuOrderRecordRow.ordered_at < cutoff)
+        )
         await self._db.commit()
         return result.rowcount or 0

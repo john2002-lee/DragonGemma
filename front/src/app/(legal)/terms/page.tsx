@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { Metadata } from "next";
 import { REPORT_PRICE, RETENTION_DAYS, SUPPORT_EMAIL } from "@/lib/config/public";
+import { BUSINESS_INFO } from "@/shared/legal/business";
 import { MINOR_CANCELLATION, REFUND_ON_FAILURE } from "@/shared/legal/refund";
 import {
   DELIVERY_NOTE,
@@ -200,9 +201,16 @@ export default function TermsOfServicePage() {
       <Section title="제5조 (결제)">
         <p>
           사주 리포트와 디지털 부적의 결제는 결제 연동 서비스 포트원(PortOne)을 통해
-          연결된 전자지급결제대행사(PG)가 처리하며, 결제 수단 정보는 서비스가 직접 저장하지
-          않습니다. 결제 승인이 확인되면 리포트는 생성이
+          전자지급결제대행사 한국정보통신 주식회사(KICC, 이지페이)가 처리하며, 결제 수단
+          정보는 서비스가 직접 저장하지 않습니다. 결제 승인이 확인되면 리포트는 생성이
           시작되고, 부적은 원본을 내려받으실 수 있게 됩니다.
+        </p>
+        {/* KICC 이지페이 이용계약 제3조 ① 2호가 이 고지를 약관에 적도록 요구한다.
+            같은 호의 이지에스크로 고지는 넣지 않는다 — 계약에서 에스크로는 미선택이고,
+            카드 결제·디지털 콘텐츠는 에스크로 의무의 예외다. */}
+        <p>
+          신용카드 이용대금 청구서 등에는 결제대행사인 한국정보통신(KICC)의 명의가 표시될
+          수 있으나, 상품의 판매자는 {BUSINESS_INFO.상호}입니다.
         </p>
         <p>
           결제 금액은 결제창을 열기 전에 서버가 확정하며, 승인 시 서버가 다시 대조합니다.
