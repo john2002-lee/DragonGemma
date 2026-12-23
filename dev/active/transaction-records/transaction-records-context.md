@@ -1,6 +1,6 @@
 # transaction-records context
 
-Last Updated: 2026-12-23 (all verified on local Postgres; awaiting commit/PR request)
+Last Updated: 2026-12-23 (deployed; prod schema verified; waiting for first purge run on new code)
 
 ## Why
 KICC 이지페이 계약(2026-12-23) 제4조 ②: 거래 증빙 5년 보관, ③: 요청 시 3영업일 내 제출.
@@ -40,5 +40,19 @@ KICC 이지페이 계약(2026-12-23) 제4조 ②: 거래 증빙 5년 보관, ③
 - Records expiry runs before archiving in `purge_expired`.
 - Column is `follow_ups_spent` (answered + refused), not `follow_ups_answered`.
 - Privacy: `TRANSACTION_RECORD_ITEMS` constant mirrors `SajuOrderRecordRow` columns; talisman orders stated as kept with no deletion deadline.
-- Next: restore test DB → run DB tests + alembic up/down/up; then commit/PR on request.
 - Test DB moved to local Postgres 17 (Supabase test project gone). Fixed env-dependent `test_admin_is_closed_when_the_key_is_missing` (monkeypatch admin_api_key=None).
+
+## Test DB (2026-12-23)
+- Supabase test project `yagqtcbxrjxyymlbotav` is gone ("tenant/user not found"); user could not create a new one (free plan already has 2 projects: aiot21, 사주).
+- `back/.env` TEST_DATABASE_URL now → local Postgres 17 service `postgresql-x64-17`, `localhost:5432/dragongemma_test` (password set by user, not in chat).
+- Scratch DB `dragongemma_migrate_check` (same server) used for alembic round-trip; left at base (empty). User may drop it in pgAdmin.
+
+## Shipped
+- Commit 9e3a810, PR #12 (https://github.com/john2002-lee/DragonGemma/pull/12), merge e0d48ff → CI run 51348448258.
+- Production DB = Supabase project **사주** `tgfzcjyvbvpapihaghxt` (ap-northeast-1), confirmed by user screenshot. Free plan: no backups.
+- Migration is additive only (new table + nullable column).
+
+## Next
+1. ~~CI + prod schema check~~ done 2026-12-23: alembic 0002, table (0 rows), paid_at timestamptz, index present. Last purge on old code: 2026-12-21 "보관 7일".
+2. After the next daily purge (triggered by GET /saju/payment/config): check `batch_runs.detail`.
+3. Then move this folder to dev/archive (or delete) per dev-docs convention.
