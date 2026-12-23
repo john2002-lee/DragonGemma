@@ -12,4 +12,4 @@
 - [x] commit 9e3a810 / PR #12 / merged e0d48ff (2026-12-23) → CI run 51348448258
 - [x] CI alembic job + deploy succeed (run 51348448258, revision dragongemma-back-00011-tdg 100%)
 - [x] prod DB (Supabase 사주 `tgfzcjyvbvpapihaghxt`): `saju_order_records` exists, `saju_orders.paid_at` exists, alembic at `0002_saju_order_records`
-- [ ] next purge run: `batch_runs.detail` shows "장부 이관 N건 · 장부 만료 0건"
+- [x] next purge run (2026-12-23 13:59 UTC): "보관 7일 · 장부 이관 5건 · 장부 만료 0건" — verified against prod
