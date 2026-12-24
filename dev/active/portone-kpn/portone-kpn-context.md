@@ -1,6 +1,6 @@
 # portone-kpn context
 
-Last Updated: 2026-12-24 (KICC LIVE channel in production; real payment verified end to end)
+Last Updated: 2026-12-24 (KICC LIVE in production; talisman refund blocked by KICC C043)
 
 ## Key files
 - back/app/core/config.py — payment_provider, portone_* settings, saju_payment_enabled
@@ -79,8 +79,20 @@ Last Updated: 2026-12-24 (KICC LIVE channel in production; real payment verified
   Refund evidence lives in PortOne/KICC. Both live test orders (e37fbd8e, 0819c9c3) will be archived as `paid`.
 - Prod front: www.dragongemma.com (terms/privacy show KICC wording, real business info).
 
+## Refund blocked: KICC C043 (2026-12-24)
+- Live payments today (all SHINHAN card): saju e37fbd8e 1,000 cancelled OK (12:02Z), saju 0819c9c3 1,000
+  cancelled OK (12:23Z), talisman 8c458c77 3,000 paid 12:24:48Z → console cancel fails:
+  "[C043] 취소가능액부족[가맹점관리자-취소가능금액조회확인 요망]".
+- Meaning: KICC only cancels up to the merchant's cancellable balance (unsettled funds it holds). A brand-new
+  MID with 5,000 approved / 2,000 cancelled had less than 3,000 cancellable. Exact KICC formula (fees? new-merchant
+  cap?) is not public — ask KICC (error list: 02-368-0780). Common fix: deposit the cancel amount to a KICC virtual
+  account, then cancel; or cancel later once balance accrues (mind card cancel deadlines).
+- Not our code/PortOne config. Ties to the contract's fund-holding clause.
+- Risk: early on, real customer refunds can hit the same error. Refunds are manual in the console anyway —
+  get the KICC procedure before it is needed.
+
 ## Next steps
-1. User: cancel prod live test payment 0819c9c3 in the console (live mode).
+1. User: talisman 8c458c77 refund via KICC (C043 above); ask KICC for the new-merchant cancel limit + procedure.
 2. Deferred review items: #4 revenue events double-count on refresh; #7 store_id not checked.
 3. If Gemini 503 fallbacks recur: consider a fallback model on 503 (retries alone won't cover long spikes).
 4. Optional: disable API secret v1 (dead) in Secret Manager; reflect cancellations in DB (refund webhook) if needed.
