@@ -1,6 +1,6 @@
 # portone-kpn context
 
-Last Updated: 2026-12-15 (PG switched KPN → KICC test channel; prod E2E verified)
+Last Updated: 2026-12-24 (KICC LIVE channel in production; real payment verified end to end)
 
 ## Key files
 - back/app/core/config.py — payment_provider, portone_* settings, saju_payment_enabled
@@ -32,7 +32,7 @@ Last Updated: 2026-12-15 (PG switched KPN → KICC test channel; prod E2E verifi
 - PR #1 merged (2eee5aa). Prod backend = Cloud Run `dragongemma-back` (see saju-db-split), auto-deploy on push.
 - PR #5 (d9a4474): env.yaml PAYMENT_PROVIDER=portone + store id + **KPN test channel** key. Reason: PG review
   requires a working payment window on the live site. No real money; goods are delivered against test payments.
-- Secrets: DRAGONGEMMA_PORTONE_API_SECRET (store-level, same for test/live), DRAGONGEMMA_PORTONE_WEBHOOK_SECRET v2.
+- Secrets: DRAGONGEMMA_PORTONE_API_SECRET (store-level, same for test/live; rotated 2026-12-24, see below), DRAGONGEMMA_PORTONE_WEBHOOK_SECRET v2 (v3 = live since 2026-12-24).
 - **Webhook secret is per console mode.** v1 was the "V2 실연동" secret → test webhooks 400 NO_MATCHING_SIGNATURE.
   v2 = "V2 테스트" secret; rolled revision 00007 (`gcloud run services update --update-secrets ...:latest`).
   Resent webhook 11:23 UTC → 200, order 9a38fe48 unchanged (no duplicate). Documented in env.yaml (PR #7).
@@ -57,11 +57,31 @@ Last Updated: 2026-12-15 (PG switched KPN → KICC test channel; prod E2E verifi
 - KICC docs page (developers.portone.io/opi/ko/integration/pg/v2/kicc) returned 404; KICC-specific
   field requirements unverified, but CARD + uuid-hex paymentId worked in test.
 
+## Live switch (2026-12-24)
+- **API secret was dead**: the 12-14 secret (v1) started returning 401 UNAUTHORIZED after 12-23 (re-issued in the
+  console). User issued a new one → .env; uploaded from .env without printing as Secret Manager **v2** (user also
+  added an identical **v3**; same hash, no newline/BOM). Cloud Run binds `:latest` at instance start, so a new
+  revision was rolled (`gcloud run services update --update-labels portone-api-secret=v2` → **00012**).
+  Note: the app does not strip secrets — a trailing newline breaks auth; v1 was 80 bytes with no newline.
+  PowerShell `Read-Host` + pasting several lines at once fed the next command line in as the secret; the working
+  route was reading the value from `.env` (or the Secret Manager console "새 버전").
+- **New live channel** `…b846` (Dragongemma_real, KICC_V2, **MID IM000585**). The earlier live channel `…bb71`
+  (MID T0022850) failed with R200 "등록되지 않은 가맹점" on 12-21 and is no longer used.
+- Local check (back/.env on `…b846`, local server writes to the prod DB): real 1,000원 card payment → PortOne PAID
+  LIVE, confirm 200, DB paid + paid_at, report llm; cancelled in the console (CANCELLED 12:02:33Z).
+- Webhook secret: user put the "V2 실연동" secret in .env and uploaded it as **v3** (hash = .env).
+- PR #15 (merge b4c9ec2): env.yaml `PORTONE_CHANNEL_KEY` → `…b846` + comments → CI deploy → revision **00013**.
+- Prod E2E (order 0819c9c3, 2026-12-24 12:15–12:17Z): orders 200 → **webhook 200 ×2 (live secret verified)** →
+  confirm 200 → DB paid, paid_at = PortOne paidAt, report llm; 409s = report still generating.
+- From now on test-channel payments are refused (channel check). Roll back = test key `…ee5c` + "V2 테스트"
+  webhook secret together.
+- The server handles only Transaction.Paid webhooks; a cancellation does not change the DB status (stays `paid`).
+  Refund evidence lives in PortOne/KICC. Both live test orders (e37fbd8e, 0819c9c3) will be archived as `paid`.
+- Prod front: www.dragongemma.com (terms/privacy show KICC wording, real business info).
+
 ## Next steps
-1. When the KICC live channel is issued: env.yaml PORTONE_CHANNEL_KEY → live key AND upload the
-   "V2 실연동" webhook secret as a new DRAGONGEMMA_PORTONE_WEBHOOK_SECRET version; push (auto-deploy);
-   one real 1,000원 payment + refund to verify (test-channel payments will then be refused — intended).
+1. User: cancel prod live test payment 0819c9c3 in the console (live mode).
 2. Deferred review items: #4 revenue events double-count on refresh; #7 store_id not checked.
 3. If Gemini 503 fallbacks recur: consider a fallback model on 503 (retries alone won't cover long spikes).
-4. Legal pages / PG review docs still mention the old payment wording — review separately.
-5. Optional: rename remaining "KPN" comments to KICC (front/back), and dev docs dir name (portone-kpn).
+4. Optional: disable API secret v1 (dead) in Secret Manager; reflect cancellations in DB (refund webhook) if needed.
+5. Optional: rename dev docs dir (portone-kpn) — content is KICC now.
