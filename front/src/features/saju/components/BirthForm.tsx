@@ -308,7 +308,8 @@ export function BirthForm({ places, pending, error, onSubmit }: BirthFormProps) 
       {/* 왜 묻는지 밝힌다 — 둘 다 사주 계산에 실제로 쓰이는 값이지 인구통계
           수집이 아니다. */}
       <p className="mt-3 text-[12px] leading-relaxed text-muted-2">
-        출생지는 경도 보정에, 성별은 대운의 진행 방향에 쓰입니다.
+        출생지는 경도 보정에 쓰이니 가까운 지역을 고르시면 되고, 성별은 대운의 진행 방향에
+        쓰입니다.
       </p>
 
       {error && (
